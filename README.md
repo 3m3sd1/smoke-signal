@@ -20,7 +20,7 @@ Run the server on a trusted LAN. HTTP sends the write token without encryption. 
 If you cloned the source, use the build command below to create the executable in `dist`.
 
 1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
-2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Enter the display token and select **Connect**.
+2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
 3. Leave the app running. **Follow Codex** is the default. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Hush’s dance in the current pose.
 
 The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\.codex\sessions`. For a different log directory, run `& ".\dist\Smoke Signal.exe" --sessions "C:\path\to\sessions"` in PowerShell. The monitor follows appended records in Codex Desktop logs and compatible Codex CLI logs. At startup it uses record timestamps and searches backward in bounded batches for the latest turn boundary. This recovers active turns without replaying old signals.
@@ -41,7 +41,7 @@ When the receiver runs on the Windows PC with `python .\pi_server.py --host 127.
 
 The live display reloads automatically when `display.html` changes. Press **R** in the display to reload it manually.
 
-The live display uses a fixed 1920 × 1080 canvas. The 1920 × 768 Hush panel has a 5:2 aspect ratio and spans the canvas width. The matte cabinet fills the space above and below it. The browser scales the entire canvas to fit the available viewport. The Signals section shows as many complete Input and Reply entries as fit above the app icons. Activity flashes the bars next to the clock.
+The live display uses a fixed 1920 × 1080 canvas. The 1920 × 768 Hush panel has a 5:2 aspect ratio and spans the canvas width. The matte cabinet fills the space above and below it. The browser scales the entire canvas to fit the available viewport. The Signals section shows as many complete Input and Reply entries as fit above the app icons. Codex rows show the Codex icon and a direction arrow. Browser site rows show the browser icon. Activity flashes the bars next to the clock.
 
 On the receiver’s own live display, the language button in the center of the top bar switches between Glyphy and English. Glyphy mode also briefly reveals English excerpts from time to time. Each displayed signal has text.
 
@@ -83,7 +83,7 @@ The installed settings point to the workspace’s adapter token file and local p
 
 1. Open the Smoke Signal Windows client normally and connect it to the receiver.
 2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`. Enable **Developer mode**, choose **Load unpacked**, and select the `adapters/chromium` directory.
-3. Open the extension’s options. Enter the adapter port and the separate adapter token, save, and test the connection.
+3. Open the extension’s options. Leave the port at `8788` unless you changed it in the client. Paste the value from the Windows workspace’s `adapter.token` file into **Adapter token**, click **Save**, and then click **Test saved connection**.
 4. Visit a site or switch to a tab on a different site. The hostname appears in Signals with the browser icon. Navigation within the same hostname and updates in background tabs do not create new rows.
 
 The extension sends hostnames directly to the local Windows client. Full URLs, paths, query strings, tab titles, and page content stay in the browser. Incognito browsing is excluded. Site changes create signal rows without starting a tracked operation.
@@ -105,6 +105,6 @@ The extension sends hostnames directly to the local Windows client. Full URLs, p
 }
 ```
 
-State values are `quiet`, `working`, `attention`, and `landed`. Signal kinds are `input`, `activity`, and `reply`. Use one desktop publisher per display. The client refreshes the state every ten seconds. The receiver returns to Quiet after five minutes without an update. Recent signals and the retry cache are kept in memory and reset when the receiver restarts.
+State values are `quiet`, `working`, `attention`, and `landed`. The `POST /api/update` body accepts the signal kinds `input`, `activity`, and `reply`. Use one desktop publisher per display. The client refreshes the state every ten seconds. The receiver returns to Quiet after five minutes without an update. Recent signals and the retry cache are kept in memory and reset when the receiver restarts.
 
 The live clock and signal log use the receiver's configured time zone. The state response includes `server_time` as an ISO 8601 timestamp with a UTC offset. Each signal retains its UTC `at` timestamp and includes `local_time` formatted for the receiver.
