@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smoke Signal Browser Sites</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+    body { margin: 3rem auto; max-width: 32rem; padding: 0 1.25rem; }
+    h1 { font-size: 1.75rem; }
+    p { line-height: 1.55; }
+    label { display: block; font-weight: 600; margin: 1.25rem 0 .35rem; }
+    input { box-sizing: border-box; width: 100%; }
+    input, button { font: inherit; padding: .55rem .7rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.5rem; }
+    #status { min-height: 1.6em; font-weight: 600; }
+  </style>
+  <script src="options.js" defer></script>
+</head>
+<body>
+  <h1>Smoke Signal Browser Sites</h1>
+  <p>Share the hostname of the active site with the local Smoke Signal desktop client. The hostname can appear on the public display.</p>
+  <form id="settings" autocomplete="off">
+    <label for="port">Local adapter port</label>
+    <input id="port" type="number" min="1" max="65535" step="1" value="8788" required>
+    <label for="token">Adapter token</label>
+    <input id="token" type="password" maxlength="1024" autocomplete="new-password" aria-describedby="token-help">
+    <p id="token-help">Use the desktop client’s adapter token. Leave this field blank to keep a saved token.</p>
+    <div class="actions">
+      <button id="save" type="submit">Save settings</button>
+      <button id="test" type="button" aria-describedby="test-help" disabled>Test saved connection</button>
+      <button id="disable" type="button" disabled>Disable adapter</button>
+    </div>
+    <p id="test-help">The connection test sends an anonymous activity signal.</p>
+    <p id="status" role="status"></p>
+  </form>
+</body>
+</html>

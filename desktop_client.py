@@ -3,6 +3,7 @@
 import argparse
 from base64 import urlsafe_b64encode
 from collections import deque
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -10,6 +11,9 @@ import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
+from secrets import token_urlsafe
+import sys
+from tempfile import NamedTemporaryFile
 from threading import Event, Thread
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
@@ -17,6 +21,9 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
+from activity_adapters import DEFAULT_PORT, AdapterEvent, AdapterListener
+from adapter_state import AdapterState, SIGNAL_APPS
+from celebrate_skill_installer import CelebrateInstallError, install_celebrate_skill
 from windows_apps import WindowsTelemetry, windows_snapshot
 
 
@@ -25,6 +32,7 @@ READ_BATCH = 4 * 1024 * 1024
 SESSION_FRESHNESS = 30 * 60
 QUIET_SECONDS = 5 * 60
 SUMMARY_LIMIT = 120
+ADAPTER_TOKEN_LIMIT = 1024
 INPUT_CONTEXT_WINDOW = 5
 COMMENTARY_PAIR_WINDOW = 2
 TOOL_CALLS = {"function_call", "custom_tool_call", "web_search_call", "image_generation_call"}
@@ -38,6 +46,7 @@ MANUAL_SIGNALS = {
     "input": "Marked an input.",
     "activity": "Marked activity.",
     "reply": "Marked a reply.",
+    "celebrate": "Hush, hush, baby!",
 }
 GUARDIAN_REVIEW_FIELDS = {"outcome", "rationale", "risk_level", "user_authorization"}
 GUARDIAN_REVIEW_SUMMARIES = {"allow": "Tool action approved.", "deny": "Tool action denied."}
@@ -500,28 +509,97 @@ def update_endpoint(address):
     return address.rstrip("/") + "/api/update"
 
 
+def workspace_root():
+    if getattr(sys, "frozen", False):
+        folder = Path(sys.executable).absolute().parent
+        return folder.parent if folder.name.lower() == "dist" else folder
+    return Path(__file__).absolute().parent
+
+
+def create_adapter_token_file(path):
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent,
+                                prefix=".adapter-token-", delete=False) as staging:
+            temporary_path = Path(staging.name)
+            staging.write(token_urlsafe(32) + "\n")
+        try:
+            # Windows rename fails if the destination exists. A hard link offers
+            # the same no-replace guarantee on systems where rename overwrites.
+            if os.name == "nt":
+                temporary_path.rename(path)
+            else:
+                os.link(temporary_path, path)
+        except FileExistsError:
+            pass
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def read_adapter_token(path):
+    # Allow a UTF-8 BOM and CRLF in addition to the maximum ASCII token length.
+    byte_limit = ADAPTER_TOKEN_LIMIT + 5
+    with path.open("rb") as token_file:
+        data = token_file.read(byte_limit + 1)
+    if len(data) > byte_limit:
+        raise ValueError
+    token = data.decode("utf-8-sig").strip()
+    if len(token) > ADAPTER_TOKEN_LIMIT:
+        raise ValueError
+    AdapterListener(token)  # Reuse the listener's bearer-token validation.
+    return token
+
+
+def adapter_token_path(args, workspace):
+    return args.adapter_token_file or workspace / "adapter.token"
+
+
+def prepare_adapter(args, workspace):
+    if args.no_adapters:
+        return None, None
+    path = adapter_token_path(args, workspace)
+    try:
+        try:
+            return read_adapter_token(path), None
+        except FileNotFoundError:
+            if args.adapter_token_file is not None:
+                raise
+            create_adapter_token_file(path)
+            return read_adapter_token(path), None
+    except OSError:
+        return None, "Adapters unavailable. Could not read or create the adapter token file."
+    except ValueError:
+        return None, "Adapters unavailable. The adapter token file contains an invalid bearer token."
+
+
 class Publisher:
-    def __init__(self, endpoint, token):
+    def __init__(self, endpoint, token, workspace=None, adapter_token=None):
         self.endpoint = endpoint
         self.token = token
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
         self.pending = deque(maxlen=48)
         self.last_state = None
         self.next_attempt = 0
-        local_app_data = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
-        self.dropped_signals_log = Path(local_app_data) / "Smoke Signal" / "dropped-signals.log"
+        self.dropped_signals_log = (workspace or workspace_root()) / "dropped-signals.log"
+        self.private_tokens = tuple(secret for secret in (token, adapter_token) if secret)
 
-    def pulse(self, kind, summary=None):
+    def pulse(self, kind, summary=None, app=None):
         summary = clean_signal_text(summary)
-        if summary and self.token and self.token in summary:
-            replacement = " " if self.token in "[redacted]" else "[redacted]"
-            summary = clean_signal_text(summary.replace(self.token, replacement))
+        if kind == "celebrate" and not summary:
+            summary = MANUAL_SIGNALS[kind]
+        for secret in self.private_tokens:
+            if summary and secret in summary:
+                replacement = " " if secret in "[redacted]" else "[redacted]"
+                summary = clean_signal_text(summary.replace(secret, replacement))
         if summary and len(summary) > SUMMARY_LIMIT:
             summary = clean_signal_text(summary[:SUMMARY_LIMIT])
-        if not summary or (self.token and self.token in summary):
+        if not summary or any(secret in summary for secret in self.private_tokens):
             self.log_dropped_signal(kind)
             return
-        self.pending.append((uuid4().hex, kind, summary))
+        if not isinstance(app, str) or app not in SIGNAL_APPS:
+            app = None
+        self.pending.append((uuid4().hex, kind, summary, app))
 
     def log_dropped_signal(self, kind):
         stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -540,14 +618,24 @@ class Publisher:
             return None
 
         batch = list(self.pending)[:16]
-        signals = [{"id": signal_id, "kind": kind} for signal_id, kind, _ in batch]
-        summaries = {signal_id: summary for signal_id, _, summary in batch}
+        # Older receivers can still accept the batch and display an activity pulse.
+        signals = [
+            {"id": signal_id, "kind": "activity" if kind == "celebrate" else kind}
+            for signal_id, kind, _, _ in batch
+        ]
+        summaries = {signal_id: summary for signal_id, _, summary, _ in batch}
+        apps = {signal_id: app for signal_id, _, _, app in batch if app}
+        effects = {signal_id: kind for signal_id, kind, _, _ in batch if kind == "celebrate"}
         headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
         if telemetry:
             headers["X-Client-Telemetry"] = json.dumps(telemetry, separators=(",", ":"))
         if summaries:
             content = json.dumps(summaries, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             headers["X-Signal-Summaries"] = urlsafe_b64encode(content).decode("ascii")
+        if apps:
+            headers["X-Signal-Apps"] = json.dumps(apps, separators=(",", ":"))
+        if effects:
+            headers["X-Signal-Effects"] = json.dumps(effects, separators=(",", ":"))
         request = Request(
             self.endpoint, json.dumps({"state": state, "signals": signals}).encode(), headers,
         )
@@ -568,15 +656,28 @@ class Publisher:
         return "Connected"
 
 
-def monitor(endpoint, token, folder, stop, commands, updates):
+def monitor(endpoint, token, folder, stop, commands, updates, adapter_token=None,
+            adapter_port=DEFAULT_PORT, *, workspace=None, adapter_warning=None):
     codex = CodexActivity(folder)
-    publisher = Publisher(endpoint, token)
+    adapter_state = AdapterState(quiet_seconds=QUIET_SECONDS)
+    publisher = Publisher(endpoint, token, workspace, adapter_token)
     last_heartbeat = float("-inf")
     override = None
     previous_focus = stable_focus = ""
     focus_ticks = 0
     status = "Connecting"
-    with WindowsTelemetry() as telemetry:
+    with ExitStack() as resources:
+        listener = None
+        if adapter_token is not None and adapter_token == token:
+            adapter_warning = "Adapters unavailable. Use a separate adapter token."
+        elif adapter_token is not None:
+            try:
+                listener = resources.enter_context(AdapterListener(adapter_token, adapter_port))
+            except OSError:
+                adapter_warning = f"Could not listen for adapters on 127.0.0.1:{adapter_port}."
+            except ValueError:
+                adapter_warning = "Adapters unavailable. The adapter token file contains an invalid bearer token."
+        telemetry = resources.enter_context(WindowsTelemetry())
         sampled = {}
         while not stop.is_set():
             try:
@@ -588,6 +689,8 @@ def monitor(endpoint, token, folder, stop, commands, updates):
                         publisher.pulse(value, MANUAL_SIGNALS[value])
             except Empty:
                 pass
+            events = listener.drain() if listener is not None else []
+            observed_at = datetime.now(timezone.utc)
             active_app, apps = windows_snapshot()
             if active_app == previous_focus:
                 focus_ticks += 1
@@ -595,30 +698,52 @@ def monitor(endpoint, token, folder, stop, commands, updates):
                 previous_focus, focus_ticks = active_app, 1
             if focus_ticks == 2 and active_app and active_app != "Hush Desktop":
                 if stable_focus and active_app != stable_focus:
-                    publisher.pulse("activity", "Switched apps.")
+                    events.append(AdapterEvent("windows-focus", uuid4().hex, "activity",
+                                               observed_at, "Switched apps."))
                 stable_focus = active_app
             now = monotonic()
-            state, active_turns, signals = codex.poll(now)
-            for signal in signals:
-                publisher.pulse(signal.kind, signal.summary)
+            codex_state, active_turns, signals = codex.poll(now)
+            events.extend(AdapterEvent("codex", uuid4().hex, signal.kind, observed_at, signal.summary)
+                          for signal in signals)
+            state, adapter_operations, pulses = adapter_state.poll(now, codex_state, active_turns, events)
+            for kind, text, app in pulses:
+                publisher.pulse(kind, text, app)
             state = override or state
             if now - last_heartbeat >= 10:
                 sampled = telemetry.sample()
                 publisher.last_state = None
                 last_heartbeat = now
             status = publisher.send(state, now, sampled) or status
-            updates.put((status, state, active_turns, active_app, apps, folder.is_dir()))
+            connection = f"{status} · {adapter_warning}" if adapter_warning else status
+            updates.put((connection, state, active_turns, active_app, apps, folder.is_dir(),
+                         adapter_operations if listener is not None else None))
             stop.wait(1)
+
+
+def parse_options(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    default_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    parser.add_argument("--sessions", type=Path, default=default_home / "sessions")
+    adapters = parser.add_mutually_exclusive_group()
+    adapters.add_argument("--adapter-token-file", type=Path,
+                          help="read this bearer token file instead of workspace adapter.token")
+    adapters.add_argument("--no-adapters", action="store_true", help="skip adapter token setup and listening")
+    parser.add_argument("--adapter-port", type=int, default=DEFAULT_PORT,
+                        help="local adapter listener port (default: %(default)s)")
+    args = parser.parse_args(argv)
+    if not 1 <= args.adapter_port <= 65535:
+        parser.error("--adapter-port must be between 1 and 65535")
+    return args
 
 
 def main():
     import tkinter as tk
     from tkinter import messagebox, ttk
 
-    parser = argparse.ArgumentParser(description=__doc__)
-    default_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
-    parser.add_argument("--sessions", type=Path, default=default_home / "sessions")
-    args = parser.parse_args()
+    args = parse_options()
+    workspace = workspace_root()
+    adapter_token, adapter_warning = prepare_adapter(args, workspace)
+    disconnected_status = f"Disconnected · {adapter_warning}" if adapter_warning else "Disconnected"
 
     root = tk.Tk()
     root.title("Smoke Signal · Hush Desktop")
@@ -629,10 +754,10 @@ def main():
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(1, weight=1)
 
-    address = tk.StringVar(value="http://raspberrypi.local:8787")
+    address = tk.StringVar(value="http://localhost:8787")
     token = tk.StringVar()
     mode = tk.StringVar(value="Follow Codex")
-    status = tk.StringVar(value="Disconnected")
+    status = tk.StringVar(value=disconnected_status)
     state_text = tk.StringVar(value="—")
     active_text = tk.StringVar(value="—")
 
@@ -671,7 +796,8 @@ def main():
             return
         try:
             endpoint = update_endpoint(address.get())
-            if not token.get().strip():
+            display_token = token.get().strip()
+            if not display_token:
                 raise ValueError("Enter the display token from the Pi.")
         except ValueError as error:
             messagebox.showerror("Hush Desktop", str(error), parent=root)
@@ -680,7 +806,10 @@ def main():
         commands.put(("state", DISPLAY_STATES[mode.get()]))
         stop = Event()
         worker = Thread(
-            target=monitor, args=(endpoint, token.get().strip(), args.sessions, stop, commands, updates),
+            target=monitor,
+            args=(endpoint, display_token, args.sessions, stop, commands, updates,
+                  adapter_token, args.adapter_port),
+            kwargs={"workspace": workspace, "adapter_warning": adapter_warning},
             daemon=True,
         )
         worker.start()
@@ -691,10 +820,30 @@ def main():
         for button in pulse_buttons:
             button.config(state="normal")
 
-    connect_button = ttk.Button(frame, text="Connect", command=connect)
-    connect_button.grid(row=2, column=1, sticky="w", padx=(12, 0), pady=(4, 9))
+    def install_celebrate():
+        try:
+            if args.no_adapters:
+                raise CelebrateInstallError("Start Smoke Signal with adapters enabled to install the Celebrate skill.")
+            if adapter_warning:
+                raise CelebrateInstallError(adapter_warning + " Fix the adapter token file and restart Smoke Signal.")
+            result = install_celebrate_skill(adapter_token_path(args, workspace), args.adapter_port)
+        except CelebrateInstallError as error:
+            messagebox.showerror("Celebrate skill", str(error), parent=root)
+            return
+        message = {
+            "installed": "Installed Celebrate in your shared skills library.",
+            "up-to-date": "Celebrate is already installed with these adapter settings.",
+            "updated": "Updated the installed Celebrate skill’s adapter settings.",
+        }[result]
+        messagebox.showinfo("Celebrate skill", message, parent=root)
+
+    connection_buttons = ttk.Frame(frame)
+    connection_buttons.grid(row=2, column=1, sticky="w", padx=(12, 0), pady=(4, 9))
+    connect_button = ttk.Button(connection_buttons, text="Connect", command=connect)
+    connect_button.pack(side="left", padx=(0, 8))
+    ttk.Button(connection_buttons, text="Install Celebrate skill", command=install_celebrate).pack(side="left")
     pulse_buttons = []
-    for kind in ("input", "activity", "reply"):
+    for kind in MANUAL_SIGNALS:
         button = ttk.Button(buttons, text=kind.title(), command=lambda value=kind: commands.put(("signal", value)))
         button.pack(side="left", padx=(0, 4))
         button.config(state="disabled")
@@ -710,8 +859,11 @@ def main():
         except Empty:
             pass
         if snapshot:
-            connection, state, turns, active_app, apps, folder_found = snapshot
-            state_text.set(f"{next(label for label, value in DISPLAY_STATES.items() if value == state)} · {turns} active Codex turn(s)")
+            connection, state, turns, active_app, apps, folder_found, adapter_operations = snapshot
+            state_label = next(label for label, value in DISPLAY_STATES.items() if value == state)
+            active_label = (f"{turns} Codex · {adapter_operations} adapter active"
+                            if adapter_operations is not None else f"{turns} active Codex turn(s)")
+            state_text.set(f"{state_label} · {active_label}")
             active_text.set(active_app or "—")
             status.set(connection + ("" if folder_found else " · Codex session folder unavailable"))
             if apps != listed_apps:
@@ -720,7 +872,7 @@ def main():
                     app_list.insert(tk.END, *apps)
                 listed_apps = apps
         if worker and not worker.is_alive():
-            status.set("Disconnected" if stop.is_set() else "Publisher stopped")
+            status.set(disconnected_status if stop.is_set() else "Publisher stopped")
             connect_button.config(text="Connect")
             for field in fields:
                 field.config(state="normal")

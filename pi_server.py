@@ -22,10 +22,12 @@ from windows_apps import app_icon, windows_snapshot
 
 STATES = {"quiet", "working", "attention", "landed"}
 KINDS = {"input", "activity", "reply"}
+SIGNAL_APPS = {"codex", "edge", "chrome", "chromium"}
 LEASE_SECONDS = 5 * 60
 TELEMETRY_MAX_AGE_SECONDS = 30
 SUMMARY_HEADER_LIMIT = 32 * 1024
 SUMMARY_LENGTH_LIMIT = 120
+MARKERS_HEADER_LIMIT = 1024
 DISPLAY = Path(__file__).with_name("display.html")
 REVISION_META = b'<meta name="display-revision" content="%s">'
 
@@ -71,6 +73,17 @@ def read_signal_summaries(headers):
         for signal_id, summary in summaries.items()
         if valid_signal_summary(summary)
     }
+
+
+def read_signal_markers(headers, name):
+    values = headers.get_all(name, [])
+    if len(values) != 1 or len(values[0]) > MARKERS_HEADER_LIMIT:
+        return {}
+    try:
+        markers = json.loads(values[0])
+    except (ValueError, RecursionError):
+        return {}
+    return markers if isinstance(markers, dict) and len(markers) <= 16 else {}
 
 
 def read_client_telemetry(headers):
@@ -133,7 +146,7 @@ class DisplayState:
             **({"telemetry": telemetry} if telemetry else {}),
         }
 
-    def update(self, payload, summaries=None, telemetry=None):
+    def update(self, payload, summaries=None, telemetry=None, *, apps=None, effects=None):
         if (
             not isinstance(payload, dict)
             or set(payload) != {"state", "signals"}
@@ -155,6 +168,8 @@ class DisplayState:
                 raise ValueError
 
         summaries = summaries or {}
+        apps = apps or {}
+        effects = effects or {}
         with self.lock:
             now = monotonic()
             self.state = payload["state"]
@@ -163,19 +178,26 @@ class DisplayState:
                 self.telemetry = telemetry
                 self.telemetry_deadline = now + TELEMETRY_MAX_AGE_SECONDS
             for signal in payload["signals"]:
-                summary = summaries.get(signal["id"])
-                if not valid_signal_summary(summary) or signal["id"] in self.seen:
+                signal_id = signal["id"]
+                summary = summaries.get(signal_id)
+                if not valid_signal_summary(summary) or signal_id in self.seen:
                     continue
-                self.seen.append(signal["id"])
+                self.seen.append(signal_id)
                 self.sequence += 1
+                kind = signal["kind"]
+                if kind == "activity" and effects.get(signal_id) == "celebrate":
+                    kind = "celebrate"
                 signal_entry = {
                     "sequence": self.sequence,
-                    "kind": signal["kind"],
+                    "kind": kind,
                     "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                 }
+                app = apps.get(signal_id)
+                if isinstance(app, str) and app in SIGNAL_APPS:
+                    signal_entry["app"] = app
                 entry = (signal_entry, summary)
                 self.signals.append(entry)
-                if signal["kind"] != "activity":
+                if kind in ("input", "reply"):
                     self.signal_log.append(entry)
 
 
@@ -266,6 +288,8 @@ def handler_for(token, display_path):
                     json.loads(self.rfile.read(size)),
                     read_signal_summaries(self.headers),
                     read_client_telemetry(self.headers),
+                    apps=read_signal_markers(self.headers, "X-Signal-Apps"),
+                    effects=read_signal_markers(self.headers, "X-Signal-Effects"),
                 )
             except (ValueError, TimeoutError, RecursionError):
                 self.reply({"error": "Invalid update"}, 400)

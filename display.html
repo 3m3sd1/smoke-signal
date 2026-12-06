@@ -25,6 +25,7 @@
         <div class="ninja">
           <div class="katana-mount back-mount"><div class="sheath-rig"><span class="sheath"></span></div><span class="sword-arm"></span></div>
           <div class="scarf-tail"></div>
+          <i class="dance-foot left" data-prop="dance"></i><i class="dance-foot right" data-prop="dance"></i>
           <div class="body"><span class="strap"></span><span class="satchel"></span></div>
           <span class="nap-arm" data-prop="nap"></span>
           <div class="hood">
@@ -33,6 +34,7 @@
             <span class="mask"><i class="stitch"></i></span>
           </div>
           <div class="note"><span>!</span></div><div class="hand"></div>
+          <i class="dance-arm left" data-prop="dance"></i><i class="dance-arm right" data-prop="dance"></i>
           <div class="katana-mount sword-mount"><div class="katana-sword"><span class="katana-blade"></span><span class="grip"></span><span class="guard"></span><span class="sword-hand"></span></div></div>
         </div>
         <div class="workbench" data-prop="bench"><span class="desk-leg"></span></div>
@@ -40,6 +42,9 @@
         <div class="stamp" data-prop="typing"><i class="stamp-grip"></i><i class="stamp-base"></i><i class="stamp-hand"></i></div>
         <div class="flying-glyphs" data-prop="typing"></div>
         <div class="fireworks" data-prop="fireworks"><i></i><i></i><i></i></div>
+        <div class="dance-callouts" data-prop="dance">
+          <span>Hush <i>♪</i></span><span>hush <i>♫</i></span><span>baby! <i>♪</i></span>
+        </div>
         <span class="sleep" data-prop="nap">zZ</span>
         <div class="scroll" data-prop="scroll"><i class="scroll-paper"></i><i class="scroll-hand"></i></div>
         <div class="fly" data-prop="fly"><i></i><i></i></div>
@@ -169,7 +174,7 @@
   #hush-terminal .tube::before {
     content:'';position:absolute;inset:0;z-index:5;pointer-events:none;
     background:linear-gradient(180deg,transparent 39%,#a7ebc707 47%,#a7ebc719 51%,#a7ebc709 54%,transparent 62%);
-    animation:hush-crt-sweep 9s linear infinite;
+    animation:hush-crt-sweep 14s linear infinite;
   }
   #hush-terminal .tube::after {
     content:'';position:absolute;inset:0;z-index:6;pointer-events:none;
@@ -178,7 +183,7 @@
   }
   @keyframes hush-crt-sweep {
     0% { transform:translateY(-65%); }
-    82%,100% { transform:translateY(65%); }
+    53%,100% { transform:translateY(65%); }
   }
   @keyframes hush-crt-lines { to { background-position-y:4px; } }
   #hush-terminal .portrait { position:relative;overflow:hidden;display:grid;place-items:center;zoom:2; }
@@ -496,7 +501,7 @@
   }
   #hush-terminal [data-motion="on"][data-stamp="active"] .hood { animation:hush-reach var(--stamp-duration) ease-in-out both; }
   #hush-terminal [data-motion="on"][data-stamp="active"] .flying-glyphs canvas { animation:hush-glyph-flight .76s ease-out calc(var(--stamp-impact) + var(--stagger,0ms)) both; }
-  #hush-terminal [data-motion="on"][data-stamp="active"][data-stamp-paused] :is(.stamp,.hood,.flying-glyphs canvas) { animation-play-state:paused; }
+  #hush-terminal [data-motion="on"][data-stamp="active"][data-scene-paused] :is(.stamp,.hood,.flying-glyphs canvas) { animation-play-state:paused; }
   #hush-terminal .flying-glyphs canvas:nth-child(2) { --stagger:90ms;--side:54px; }
   #hush-terminal .flying-glyphs canvas:nth-child(3) { --stagger:180ms;--side:37px; }
   #hush-terminal .flying-glyphs canvas:nth-child(4) { --stagger:270ms;--side:71px; }
@@ -535,6 +540,86 @@
     0%,3% { scale:.2;opacity:0; }
     8% { opacity:.95; }
     100% { scale:1.5;opacity:0; }
+  }
+  #hush-terminal [data-motion="on"][data-dance="active"] {
+    --dance-beat:.52s;
+    --dance-duration:calc(var(--dance-beat) * 4);
+    --dance-loops:3;
+  }
+  #hush-terminal [data-motion="on"][data-dance="active"] [data-prop="dance"] { display:block; }
+  #hush-terminal [data-motion="on"][data-dance="active"] :is([data-prop="bench"],[data-prop="typing"],[data-prop="nap"],[data-prop="scroll"],[data-prop="fly"],.note,.hand) { visibility:hidden; }
+  #hush-terminal [data-state][data-motion="on"][data-dance="active"] :is(.hood,.eye,.katana-mount,.sword-arm,.sword-hand,.katana-blade) { animation:none; }
+  #hush-terminal [data-state][data-motion="on"][data-dance="active"] .ninja {
+    --dance-side:min(24cqw,106px);
+    --dance-back:calc(-1 * var(--dance-side));
+    transform:translate(-50%,-6px);transform-origin:50% 81%;
+    animation:hush-dance var(--dance-duration) ease-in-out var(--dance-loops) both;
+  }
+  #hush-terminal [data-motion="on"][data-dance="active"] .body {
+    transform-origin:50% 15%;
+    animation:hush-dance-hips var(--dance-duration) ease-in-out var(--dance-loops) both;
+  }
+  #hush-terminal .dance-foot {
+    bottom:-2px;width:35px;height:14px;border:2px solid var(--shadow);border-radius:55% 55% 38% 38%;
+    background:linear-gradient(#4d6a58,#263c31);box-shadow:inset 0 -2px #20362b;
+  }
+  #hush-terminal .dance-foot.left { left:51px;rotate:-13deg; }
+  #hush-terminal .dance-foot.right { right:28px;rotate:13deg; }
+  #hush-terminal [data-motion="on"][data-dance="active"] .eye {
+    top:11px;width:23px;height:13px;box-sizing:border-box;background:none;
+    border:4px solid #142820;border-bottom:0;border-radius:18px 18px 0 0;rotate:0deg;
+  }
+  #hush-terminal [data-motion="on"][data-dance="active"] .eye::after { content:none; }
+  #hush-terminal [data-motion="on"][data-dance="active"] .blush { display:block; }
+  #hush-terminal [data-motion="on"][data-dance="active"] .scarf-tail {
+    transform-origin:right center;
+    animation:hush-dance-scarf var(--dance-beat) ease-in-out alternate calc(var(--dance-loops) * 4);
+  }
+  #hush-terminal .dance-arm {
+    z-index:3;top:135px;width:47px;height:21px;border:2px solid var(--shadow);border-radius:12px;
+    background:linear-gradient(#688770,#395a48 56%,#253d31);box-shadow:inset 0 0 0 2px #21382b;
+    animation:hush-dance-arm var(--dance-beat) ease-in-out alternate calc(var(--dance-loops) * 4);
+  }
+  #hush-terminal .dance-arm::after {
+    content:'';position:absolute;top:1px;width:16px;height:15px;border:1px solid #254232;
+    border-radius:50%;background:#78957a;
+  }
+  #hush-terminal .dance-arm.left { left:22px;transform-origin:90% 50%;rotate:-8deg; }
+  #hush-terminal .dance-arm.left::after { left:0; }
+  #hush-terminal .dance-arm.right { right:16px;transform-origin:10% 50%;rotate:-33deg;animation-direction:alternate-reverse; }
+  #hush-terminal .dance-arm.right::after { right:0; }
+  #hush-terminal .dance-callouts { z-index:5;inset:0; }
+  #hush-terminal .dance-callouts span {
+    --cue-x:24%;--cue-delay:0s;
+    position:absolute;top:12%;left:var(--cue-x);translate:-50% 0;white-space:nowrap;
+    padding:3px 10px;border:1px solid #a58c54;border-radius:5px;
+    background:#20372d;color:#ffd084;font:bold 22px/1.1 Consolas,monospace;
+    box-shadow:0 2px 0 #101d18,0 0 13px #ffca7829;
+    animation:hush-dance-callout var(--dance-duration) ease-out var(--cue-delay) var(--dance-loops) both;
+  }
+  #hush-terminal .dance-callouts span:nth-child(2) { --cue-x:76%;--cue-delay:var(--dance-beat);color:#a7ebc7; }
+  #hush-terminal .dance-callouts span:nth-child(3) { --cue-x:50%;--cue-delay:calc(var(--dance-beat) * 2); }
+  #hush-terminal .dance-callouts i { font-style:normal;color:#d6f3a7; }
+  #hush-terminal [data-motion="on"][data-dance="active"][data-scene-paused] :is(.ninja,.body,.scarf-tail,.dance-arm,.dance-callouts span) { animation-play-state:paused; }
+  @keyframes hush-dance {
+    0%,25%,50%,100% { translate:0 3px;rotate:0deg;scale:1.04 .95; }
+    3.125% { translate:calc(var(--dance-back) * .36) -30px;rotate:-9deg;scale:.98 1.05; }
+    28.125% { translate:calc(var(--dance-side) * .36) -30px;rotate:9deg;scale:.98 1.05; }
+    12.5%,37.5%,62.5% { translate:0 0;rotate:0deg;scale:1; }
+    75%,87.5% { translate:0 -2px;rotate:0deg;scale:1; }
+  }
+  @keyframes hush-dance-hips {
+    0%,50%,100% { translate:0 0;rotate:0deg;scale:1; }
+    62.5%,87.5% { translate:-22px 4px;rotate:16deg;scale:1.1 .94; }
+    75% { translate:22px 4px;rotate:-16deg;scale:1.1 .94; }
+  }
+  @keyframes hush-dance-scarf { to { rotate:12deg; } }
+  @keyframes hush-dance-arm { to { rotate:28deg; } }
+  @keyframes hush-dance-callout {
+    0% { opacity:0;transform:translateY(10px) scale(.8); }
+    4% { opacity:1;transform:translateY(-2px) scale(1.05); }
+    8%,17% { opacity:1;transform:translateY(0) scale(1); }
+    24%,100% { opacity:0;transform:translateY(-9px) scale(.98); }
   }
   #hush-terminal .nap-arm {
     top:114px;left:87px;width:68px;height:18px;border:2px solid #183025;border-radius:12px 6px 7px 11px;
@@ -608,19 +693,21 @@
   #hush-terminal .signal-log ul {
     flex:1;min-height:0;overflow:hidden;list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:36px;gap:4px;
   }
-  #hush-terminal .signal-log li { position:relative;display:grid;grid-template-columns:24px auto minmax(0,1fr) 8ch;align-items:center;gap:10px;width:min(100%,560px);color:#a7ebc7;font-size:18px; }
+  #hush-terminal .signal-log li { position:relative;display:grid;grid-template-columns:36px auto minmax(0,1fr) 8ch;align-items:center;gap:10px;width:min(100%,560px);color:#a7ebc7;font-size:18px; }
   #hush-terminal .signal-log li::before { content:'';grid-column:3;grid-row:1;border-top:1px dotted currentColor;opacity:.35; }
   #hush-terminal .signal-log li[hidden] { display:none; }
   #hush-terminal .signal-log li[data-source="reply"] { color:#f3c67d; }
-  #hush-terminal .signal-icon { position:relative;width:20px;height:20px;justify-self:center; }
-  #hush-terminal .signal-icon::before {
-    content:'';position:absolute;left:9px;top:4px;bottom:3px;width:2px;background:currentColor;
+  #hush-terminal .signal-source { display:flex;align-items:center;justify-content:center;gap:2px; }
+  #hush-terminal .signal-app-icon { display:block;width:20px;height:20px; }
+  #hush-terminal .signal-direction { position:relative;width:12px;height:20px; }
+  #hush-terminal .signal-direction::before {
+    content:'';position:absolute;left:5px;top:4px;bottom:3px;width:2px;background:currentColor;
   }
-  #hush-terminal .signal-icon::after {
-    content:'';position:absolute;left:6px;top:4px;width:6px;height:6px;
+  #hush-terminal .signal-direction::after {
+    content:'';position:absolute;left:2px;top:4px;width:6px;height:6px;
     border-top:2px solid currentColor;border-left:2px solid currentColor;rotate:45deg;
   }
-  #hush-terminal li[data-source="reply"] .signal-icon { rotate:180deg; }
+  #hush-terminal li[data-source="reply"] .signal-direction { rotate:180deg; }
   #hush-terminal .signal-log time { grid-column:4;grid-row:1;justify-self:end;color:#acc6b4;font-variant-numeric:tabular-nums;white-space:nowrap; }
   #hush-terminal .signal-log canvas { display:block;height:36px; }
   #hush-terminal .signal-log li[data-summary] { width:min(100%,850px); }
@@ -728,6 +815,7 @@
     for (const [index,row] of Array.from(signalList.children).entries()) row.hidden = index >= capacity;
   }
   new ResizeObserver(fitSignals).observe(signalList);
+  const ninja = root.querySelector('.ninja');
   const stamp = root.querySelector('.stamp');
   const flight = root.querySelector('.flying-glyphs');
   const fireworks = root.querySelector('.fireworks');
@@ -761,14 +849,15 @@
     clockTimer = window.setTimeout(updateClock,1000 - now.getTime() % 1000);
   }
   updateClock();
+  let sceneBusy = false;
   let idleTimer;
   function queueIdleRotation() {
     idleTimer = window.setTimeout(() => {
-      if (unit.dataset.stamp !== 'active') {
+      if (!sceneBusy) {
         unit.dataset.idle = unit.dataset.idle === 'first' ? 'second' : 'first';
       }
       queueIdleRotation();
-    },unit.dataset.stamp === 'active' ? 850 : 16000);
+    },sceneBusy ? 850 : 16000);
   }
   function restartIdle() {
     window.clearTimeout(idleTimer);
@@ -776,6 +865,17 @@
     queueIdleRotation();
   }
   restartIdle();
+  // Signal marks are bundled so the receiver can serve a standalone display.
+  const signalAppIcons = new Map([
+    // Installed Codex webview: codex-app-ga-logo.
+    ['codex',{name:'Codex',src:'data:image/png;base64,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'}],
+    // Microsoft Edge Windows executable icon.
+    ['edge',{name:'Microsoft Edge',src:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAG7klEQVR42qWXbYydRRXHf+fM3Ht3kcJq09KgCYngF1LSUhJb44YQox8MaqDErNEvDTYmBJJiCmkbv/mSUiMR/EbSRr4Vo/iSIii+bGk2ao1gTasGpFDte0t7d7e7997nPjPn+OF57m6729pKJ5nMvblz5/+f8//PmTPCNbY142fGTNMj7rYKSSNIxjFEM0hCNYFbV2NxAmdvq3H+W39Yc/+/r7auXG3CPePtnSL+ZRMbNgrAcDImCTBEMkhGNKOSCFoSQ0GIpUftvyOWNuxd/YWJ/5vAPeOdUcX2uOQRl1SB0sepdu5kkBLHEU2IOKolKk6r0SGEgqgFMZQ0Y+cAefKBl+98bFFE9HLga8c721XY55JHnIx7BVpN94qElHg93x3cDXBEEtmFbAGAoAXusro5FP/5pePbx65K4OPjvZ0uvhWyVCGSOk5Wh99B6rHu7tVSZop5AHeCpgE9mnEWkGGB3V85/u2xKxJYO15sF5GvVrDzu6Xeq0nCB+ZDcFIth2Ne0TWrOu6olFBHphlmUEyC9nY/fGbz6CICa8fLURe2DMCcjCCYGDYg4QC5Bk54BT0nQ8oBM6XMLVIOpNwgWYtskE1wM4KaBPzVRQQc3yOI+JyyQjajN9WjmO7Rm+7Rv9Cv/6JzwAubU62ikivZ6sjgCXcFK4By+LH2xp0AEWDdeH+nCyOVzs7kyTO033qL/vQs0mgiGpDaA5JLGiMtPvCxW2gtj5elELVHyk1EMs04gxkEKcAL3AyXjOXew8BGAVi3t+yAD89MXuDYn18nZyrg0ECiIqoIjmCIJbAEuSA2nJvW3EpcMn+ag/YJWjDUmKQZOjRCh6HmFEELbmi1acUZohY0QpeonV1x3XgxBgyfP36WY28cQoduQIZbEJsQA6jOCyUg5DkCuezS/uNRbrr7VlrLIioZoV/Jl5SskegZwYjawc0oy0BoVp4x0/tjsLzt/Plpjv71TWT4ZrzRQgbgIhCkGmsSLoBnNLYgNEAj0wdO8aFPLCUuSSh91AtCmEW9C94H6+C5xOkTGzO4JTIJJK+I3dnyrmMH38WHliCNFsQGrpXRkBrx4hEQMaLI4dS88UVEzono+umDM2uXrh1CY+0VL8BL3KySDq+NraiAe4IIsdMptJ8DEhu4xgrYwd1RE1AHExAHFey904zMnvnBke8/sOki53132Xf2bei3ix+2lk0R6OOWkZBRn8XzLMlB6SPax70EATNHz52cxCVWHcW9ymxujrljVnV3sJNH6b8xsX8BOABnv3Hv8zqZyuqYOSp9yNO11g6eMHNy2cdSH8sZzxlNWXCNNWjdLyLhdTTsvdOkQ/uR2PrplS6wG4d5ExJibcSmK6n8HLnMeJ7Fc4+UA+5OTiXuPdcLk0Wd0aUG9sUkyoT9Yz/SGAJt5isR8Fv+85JQ1qnbIPfIOQNdsC5CQqUgZ8OtJPXTO9EdxKW+XGQ+n5ngte6cPII41dHUsPzKd3tng3gkyAxuhuoUooAblpwsBtlpNUuSC7ht0MHOB8arQn5pBDh1BAlNRCOq8aHLga/6zTOj7rZCfRbLJUqvWiN3IXeqSXkWrKDsZ5D82u6VeyfU3ScHgJcjQXcW+l3QCKK489Gh9TtvW0ggSrEZDLceSgl5psoBXtRrFdV64uD+2u47X70PQN35Gwt3XY84eCoRCSAKIoiIxKB/Wkjg9U9veVBt+gCYu/VqOatb1K0EKzDzyTLx9Z/c/cp987JtPTgmoi+I1KlWqICoMMOZdwknDqON4SoK9d3r2M9nfrzxwcvJ8cnfPfo4GlYGZu6IoUeQ/LZL//nfjv5s4vI14daDHREdHhCQQS0koN0pGm//BY1DlxCojJoPT7/4tTu4jqZ1gn+2NsCc/oNSyzWC21yVcCl9uX3JQ891blr/3OPXCnjzZ58eG/nU925bXBVvOdhGZaTavNRRABFh6O+/R7SBhEZdXNQRqBLGQJKumv8a9xemfvHojy4B/dwzY7h9BuEhdR9xs8OTrzx5xwICB0Yh7kMHCsyTaJw+TOPcseqWFK2rnEsJVN/nP+P17/MOrz6bu1h5b/tXWycuLUp3rJ4AdsyVfoOTAKSlH8FVqtLb/XokR/AdA/DFZfmOldtw37WQhIcW5fLbIZeDy+J9gbv7rvbLT2z73w+THXdtxHkKq/JGpS+kD36YNLICzyV4ng/pNQHjjj819cvNG6/9bbjlwCiEPYiMXJwbYvs4zZP/qgpVkTk/VB5gkQccmzRLn7/w0hMT7+txypZD28E3icrwIDdIKmiePUJsn0AGphRqEzJIt13Mnp3as2nbdb2O59qTB8eIPAKySkVGEFDPaNkldqaRGGkE8pDkWaba3zy184tPX8uy/wVfa2W04RLnsQAAAABJRU5ErkJggg=='}],
+    // Google Chrome Windows executable icon.
+    ['chrome',{name:'Google Chrome',src:'data:image/png;base64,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'}],
+    // chromium/src: chrome/app/theme/chromium/product_logo.svg.
+    ['chromium',{name:'Chromium',src:'data:image/svg+xml,%3Csvg%20viewBox=%220%200%20256%20256%22%20fill=%22none%22%20xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cg%20clip-path=%22url(%23a)%22%3E%3Cpath%20d=%22M128%20191.995c35.346%200%2064-28.654%2064-64%200-35.347-28.654-64-64-64-35.346%200-64%2028.654-64%2064%200%2035.346%2028.654%2064%2064%2064Z%22%20fill=%22%23fff%22/%3E%3Cpath%20d=%22M96.01%20183.41a63.681%2063.681%200%200%201-23.42-23.43l-.007.004-55.425-96a128.027%20128.027%200%200%200%20110.841%20192.018l55.436-96.018a63.985%2063.985%200%200%201-16.465%2018.775%2064.007%2064.007%200%200%201-70.96%204.651Z%22%20fill=%22%23669DF6%22/%3E%3Cpath%20d=%22M191.991%20127.984a63.683%2063.683%200%200%201-8.581%2031.996l.007.004-55.426%2096a128.029%20128.029%200%200%200%20110.872-192H127.991a64%2064%200%200%201%2064%2064Z%22%20fill=%22%23AECBFA%22/%3E%3Cpath%20d=%22M128%20180c28.719%200%2052-23.281%2052-52s-23.281-52-52-52-52%2023.281-52%2052%2023.281%2052%2052%2052Z%22%20fill=%22%231A73E8%22/%3E%3Cpath%20d=%22M95.99%2072.59a63.684%2063.684%200%200%201%2032.001-8.566v-.008h110.851A128.035%20128.035%200%200%200%20127.991.026%20128.028%20128.028%200%200%200%2017.13%2063.999l55.436%2096.018a64.003%2064.003%200%200%201%204.65-70.961A64%2064%200%200%201%2095.991%2072.59Z%22%20fill=%22%231967D2%22/%3E%3C/g%3E%3Cdefs%3E%3CclipPath%20id=%22a%22%3E%3Cpath%20fill=%22%23fff%22%20d=%22M0%200h256v256H0z%22/%3E%3C/clipPath%3E%3C/defs%3E%3C/svg%3E'}],
+  ]);
   const sourceStyles = {
     input: ['Input','#a7ebc7',0],
     reply: ['Reply','#f3c67d',1]
@@ -816,10 +916,10 @@
   const alphabet = new Map(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ',(letter,index) => [letter,letterGlyphs[index]]));
   let sequence = 0;
   const pendingSignals = [];
-  let stamping = false;
+  let danceRequested = false;
   let stampedSignal = null;
 
-  function makeSignal({kind:source,at,local_time:localTime,summary:localSummary}) {
+  function makeSignal({kind:source,app,at,local_time:localTime,summary:localSummary}) {
     const recordedAt = new Date(at);
     const summary = isLocalDisplay ? localSummary : undefined;
     const [label,ink,marker] = sourceStyles[source];
@@ -828,7 +928,7 @@
       const marks = Array.from(summary,character =>
         alphabet.get(character.toUpperCase()) ?? (/\s/.test(character) ? ' ' : character)
       );
-      return {source,label,ink,marks,recordedAt,localTime,summary};
+      return {source,app,label,ink,marks,recordedAt,localTime,summary};
     }
     const sizeBand = 1;
     const marks = [glyphs[marker]];
@@ -836,7 +936,7 @@
       const index = 3 + ((signalSequence * (marker + 2) + i * 7 + i * i + sizeBand * 3) % (glyphs.length - 3));
       marks.push(glyphs[index]);
     }
-    return {source,label,ink,marks,recordedAt,localTime};
+    return {source,app,label,ink,marks,recordedAt,localTime};
   }
 
   function markAdvance(index) {
@@ -928,15 +1028,29 @@
     return canvas;
   }
 
-  function appendSignal({source,label,ink,marks,recordedAt,localTime,summary},arrival = false) {
+  function appendSignal({source,app,label,ink,marks,recordedAt,localTime,summary},arrival = false) {
     const row = document.createElement('li');
     row.dataset.source = source;
     row.toggleAttribute('data-arrival',arrival);
     const icon = document.createElement('span');
-    icon.className = 'signal-icon';
+    icon.className = 'signal-source';
     icon.setAttribute('role','img');
-    icon.setAttribute('aria-label',label);
-    icon.title = label;
+    const appIcon = signalAppIcons.get(app);
+    const iconLabel = appIcon ? appIcon.name + ' ' + label : label;
+    icon.setAttribute('aria-label',iconLabel);
+    icon.title = iconLabel;
+    if (appIcon) {
+      const image = document.createElement('img');
+      image.className = 'signal-app-icon';
+      image.alt = '';
+      image.src = appIcon.src;
+      icon.append(image);
+    }
+    if (!appIcon || app === 'codex') {
+      const direction = document.createElement('span');
+      direction.className = 'signal-direction';
+      icon.append(direction);
+    }
     const timestamp = document.createElement('time');
     timestamp.dateTime = recordedAt.toISOString();
     timestamp.textContent = localTime ?? signalTime.format(recordedAt);
@@ -968,13 +1082,21 @@
     if (unit.dataset.state === 'landed' && signal.source === 'reply') celebrate();
   }
 
-  function playNextSignal() {
-    if (stamping || document.hidden || !pendingSignals.length) return;
+  function playNextScene(preferStamp = false) {
+    if (sceneBusy || document.hidden) return;
     if (unit.dataset.motion !== 'on') {
+      danceRequested = false;
       for (const signal of pendingSignals.splice(0)) recordArrival(signal);
       return;
     }
-    stamping = true;
+    if (danceRequested && (!preferStamp || !pendingSignals.length)) {
+      danceRequested = false;
+      sceneBusy = true;
+      unit.dataset.dance = 'active';
+      return;
+    }
+    if (!pendingSignals.length) return;
+    sceneBusy = true;
     stampedSignal = pendingSignals.shift();
     const {marks,ink} = stampedSignal;
     flight.replaceChildren(...marks.filter(mark => mark !== ' ').slice(0,4).map(mark => drawMarks([mark],ink,20)));
@@ -991,10 +1113,20 @@
     if (unit.dataset.stamp !== 'active') return;
     recordStampImpact();
     delete unit.dataset.stamp;
-    // Give the browser a frame without the animation before starting another stamp.
+    readyNextScene();
+  }
+
+  function finishDance() {
+    if (unit.dataset.dance !== 'active') return;
+    delete unit.dataset.dance;
+    readyNextScene(true);
+  }
+
+  function readyNextScene(preferStamp = false) {
+    // Give the browser a frame without the animation before starting it again.
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
-      stamping = false;
-      playNextSignal();
+      sceneBusy = false;
+      playNextScene(preferStamp);
     }));
   }
 
@@ -1005,11 +1137,14 @@
     stamp.addEventListener(type,event => {
       if (event.animationName === 'hush-stamp') finishStamp();
     });
+    ninja.addEventListener(type,event => {
+      if (event.animationName === 'hush-dance') finishDance();
+    });
   }
   document.addEventListener('visibilitychange',() => {
-    unit.toggleAttribute('data-stamp-paused',document.hidden);
+    unit.toggleAttribute('data-scene-paused',document.hidden);
     if (document.hidden) unit.removeAttribute('data-reveal');
-    playNextSignal();
+    playNextScene();
   });
 
   const moods = {
@@ -1029,6 +1164,7 @@
   let stream = null;
   let latestLogSequence = 0;
   let latestActivitySequence = 0;
+  let latestDanceSequence = 0;
   let activityPulse;
   const quietTimeout = 5 * 60 * 1000;
   const telemetryTimeout = 30 * 1000;
@@ -1052,15 +1188,19 @@
       const hasSummary = isLocalDisplay
         ? signal => typeof signal.summary === 'string' && /[^\p{White_Space}\u001c-\u001f]/u.test(signal.summary)
         : () => snapshot.signals_have_summaries === true;
-      const signals = snapshot.signals.filter(hasSummary);
-      const activity = signals.filter(signal => signal.kind === 'activity');
-      const newestActivity = activity.at(-1);
-      const log = snapshot.signal_log?.filter(hasSummary) ?? signals.filter(signal => signal.kind !== 'activity');
+      const newestActivity = snapshot.signals.findLast(signal => signal.kind === 'activity' && hasSummary(signal));
+      const newestDance = snapshot.signals.findLast(signal => signal.kind === 'celebrate');
+      const log = (snapshot.signal_log ?? snapshot.signals).filter(signal =>
+        Object.hasOwn(sourceStyles,signal.kind) && hasSummary(signal)
+      );
       if (stream !== snapshot.stream) {
         stream = snapshot.stream;
         latestLogSequence = log.at(-1)?.sequence ?? 0;
         latestActivitySequence = newestActivity?.sequence ?? 0;
+        latestDanceSequence = newestDance?.sequence ?? 0;
         activityPulse?.cancel();
+        danceRequested = false;
+        finishDance();
         pendingSignals.length = 0;
         stampedSignal = null;
         finishStamp();
@@ -1069,6 +1209,10 @@
           appendSignal(makeSignal(signal));
         }
       } else {
+        if (newestDance && newestDance.sequence > latestDanceSequence) {
+          latestDanceSequence = newestDance.sequence;
+          danceRequested = true;
+        }
         if (newestActivity && newestActivity.sequence > latestActivitySequence) {
           latestActivitySequence = newestActivity.sequence;
           if (!document.hidden) {
@@ -1088,7 +1232,7 @@
         if (pendingSignals.length > signalHistoryLimit) {
           pendingSignals.splice(0,pendingSignals.length - signalHistoryLimit);
         }
-        playNextSignal();
+        playNextScene();
       }
     } catch {
       const offlineFor = performance.now() - lastPoll;

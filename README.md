@@ -20,8 +20,8 @@ Run the server on a trusted LAN. HTTP sends the write token without encryption. 
 If you cloned the source, use the build command below to create the executable in `dist`.
 
 1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
-2. Enter the Pi’s LAN address and display token, then select **Connect**.
-3. Leave the app running. **Follow Codex** is the default. The state picker and Input, Activity, and Reply buttons can also drive the display manually.
+2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Enter the display token and select **Connect**.
+3. Leave the app running. **Follow Codex** is the default. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Hush’s dance in the current pose.
 
 The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\.codex\sessions`. For a different log directory, run `& ".\dist\Smoke Signal.exe" --sessions "C:\path\to\sessions"` in PowerShell. The monitor follows appended records in Codex Desktop logs and compatible Codex CLI logs. At startup it uses record timestamps and searches backward in bounded batches for the latest turn boundary. This recovers active turns without replaying old signals.
 
@@ -35,7 +35,7 @@ The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\
 | Five minutes since Codex work ended | Quiet |
 | Manual state selection | Selected state, including Needs a nudge |
 
-The Windows client lists visible apps locally. Short excerpts from Codex turns travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive the anonymous signal categories.
+The Windows client lists visible apps locally. Short excerpts from Codex turns travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive signal categories and any supported app marker.
 
 When the receiver runs on the Windows PC with `python .\pi_server.py --host 127.0.0.1`, open `http://127.0.0.1:8787/` to view the live strip of monochrome app icons. A card highlights the focused app. The receiver reads visible top-level Windows apps directly on the PC, including while the desktop client is disconnected.
 
@@ -45,9 +45,48 @@ The live display uses a fixed 1920 × 1080 canvas. The 1920 × 768 Hush panel ha
 
 On the receiver’s own live display, the language button in the center of the top bar switches between Glyphy and English. Glyphy mode also briefly reveals English excerpts from time to time. Each displayed signal has text.
 
-The Windows client records omitted signals in `%LOCALAPPDATA%\Smoke Signal\dropped-signals.log`. Each entry records when the signal was omitted, its kind, and the reason.
+The Windows client records omitted signals in `dropped-signals.log` in the workspace. Each entry records when the signal was omitted, its kind, and the reason.
 
 To rebuild the executable on Windows, install `pyinstaller==6.22.3` in a Python environment with Tkinter and run `./tools/build-desktop.ps1 -Python <path-to-python.exe>` in PowerShell. The script builds in staging, keeps the installed executable if the source changes during packaging, and skips packaging when the client inputs and verified executable match its last build.
+
+## App adapters
+
+An app extension, command hook, or helper can send version 1 events to the Windows client. On launch, the client creates or reuses `adapter.token` in the workspace. When you select **Connect**, it starts the adapter listener on Windows loopback. Git ignores both token files.
+
+After connecting, send `POST http://127.0.0.1:8788/events` with `Content-Type: application/json` and `Authorization: Bearer <adapter token>`. Pass `--adapter-port` or `--adapter-token-file` to override the defaults, or use `--no-adapters` to run with only the built-in Codex and Windows integrations. A `202 Accepted` response means the client queued the event. Retry a `503` response with the same event ID.
+
+```json
+{
+  "version": 1,
+  "source": "example-editor",
+  "event_id": "build-42-finished",
+  "kind": "finished",
+  "operation_id": "build-42",
+  "occurred_at": "2026-12-06T08:00:00Z",
+  "text": "Build finished."
+}
+```
+
+- Choose a stable `source` for the integration and a distinct `event_id` for each event. Reuse the ID on retries. `codex` and `windows-focus` are reserved. Use a unique `operation_id` for each operation and include its real event time with a UTC offset. Replace the example timestamp when testing.
+- Send `started`, then `finished` or `cancelled` with the same operation ID. Send `attention` while an operation needs a decision and `started` again when it resumes. An `activity` update with the operation ID keeps a long-running operation current. Inactive operations expire after 30 minutes.
+- Use `input`, `activity`, and `reply` for standalone signals. Provide `text` for a live signal. A `finished` event can include the result text to publish a Reply. External Activity pulses share a 12-second interval.
+- Send a standalone `celebrate` event to play the dance without adding a row to Signals. It uses the normal source, event ID, and timestamp fields. A connected Codex session can trigger it by sending this event to the adapter listener.
+- The client combines active operations across adapters and Codex. Manual state selection takes precedence. Adapter text uses the existing excerpt limit and the receiver’s loopback-only English display.
+
+### Shared Celebrate skill
+
+Click **Install Celebrate skill** in the Windows client to install `celebrate` into `~/.agents/skills`. Compatible agent apps that use this shared library can invoke the same skill. In Codex, type `$celebrate` or select it from the slash menu. Connect the Windows client before invoking it.
+
+The installed settings point to the workspace’s adapter token file and local port. The token itself stays in the workspace. Click **Install Celebrate skill** again if you move the workspace or change the adapter port.
+
+### Chrome and Edge site adapter
+
+1. Open the Smoke Signal Windows client normally and connect it to the receiver.
+2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`. Enable **Developer mode**, choose **Load unpacked**, and select the `adapters/chromium` directory.
+3. Open the extension’s options. Enter the adapter port and the separate adapter token, save, and test the connection.
+4. Visit a site or switch to a tab on a different site. The hostname appears in Signals with the browser icon. Navigation within the same hostname and updates in background tabs do not create new rows.
+
+The extension sends hostnames directly to the local Windows client. Full URLs, paths, query strings, tab titles, and page content stay in the browser. Incognito browsing is excluded. Site changes create signal rows without starting a tracked operation.
 
 ## Network API
 
@@ -55,6 +94,8 @@ To rebuild the executable on Windows, install `pyinstaller==6.22.3` in a Python 
 - `GET /api/state` returns the current public state and recent signals with receiver-generated timestamps. `signal_log` retains Input and Reply history independently of Activity. `signals_have_summaries` confirms the receiver accepted text for every listed signal.
 - `POST /api/update` requires `Authorization: Bearer <token>` and `Content-Type: application/json`.
 - `X-Signal-Summaries` carries a URL-safe base64 JSON object mapping signal IDs to short text excerpts. Each published signal needs a nonblank excerpt. State-only updates can omit this header. Only the receiver’s loopback display receives excerpts in its state response.
+- The optional `X-Signal-Apps` header carries a JSON object mapping signal IDs to built-in icon keys (`codex`, `edge`, `chrome`, or `chromium`). The receiver returns recognized keys as `app` on the corresponding signals.
+- The optional `X-Signal-Effects` header maps an Activity signal ID to `celebrate` for the one-shot dance. The receiver reports it in `signals` as kind `celebrate`.
 - The optional `X-Client-Telemetry` header carries a JSON object with integer `cpu` and `memory` percentages from the Windows client. The public state includes fresh readings as `telemetry`. The receiver expires readings after 30 seconds without a sample.
 
 ```json

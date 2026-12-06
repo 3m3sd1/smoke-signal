@@ -2,3 +2,4 @@
 __pycache__/
 *.py[cod]
 /dist/
+/dropped-signals.log

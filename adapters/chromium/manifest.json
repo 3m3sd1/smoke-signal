@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Smoke Signal Browser Sites",
+  "version": "1.1.1",
+  "description": "Send the active site's hostname to the local Smoke Signal desktop client.",
+  "permissions": ["tabs", "storage", "alarms"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": {"service_worker": "worker.js"},
+  "options_ui": {"page": "options.html", "open_in_tab": true},
+  "incognito": "not_allowed"
+}
