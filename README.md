@@ -48,13 +48,13 @@ Run Caddy on the same machine as the receiver. Caddy handles HTTPS for LAN clien
    sudo systemctl reload caddy
    ```
 
-4. Copy Caddy’s public root certificate (`root.crt`) to the client over a trusted channel. The standard Linux Caddy service stores it at `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`. On Windows, run the following from the folder containing the certificate. Other viewing devices also need to trust that root in their browser or system certificate store. [Caddy certificate setup](https://caddyserver.com/docs/running) · [Windows certutil reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil)
+4. Copy Caddy’s public root certificate (`root.crt`) directly from the receiver to the client using a USB drive or an authenticated file transfer. The standard Linux Caddy service stores it at `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`. On Windows, run the following command from the folder containing the certificate to add it to your account’s root certificate store. On other devices that open the display, import the same file into the browser or system root certificate store so the browser accepts the receiver’s HTTPS certificate. [Caddy certificate setup](https://caddyserver.com/docs/running) · [Windows certutil reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil)
 
    ```powershell
    certutil -user -addstore Root .\root.crt
    ```
 
-5. Allow TCP port 443 on the trusted LAN. Open `https://hush.home.arpa/` in the browser and confirm it loads without a certificate warning. Enter `https://hush.home.arpa` as the Windows client’s receiver URL and use the existing display token.
+5. Allow inbound TCP port 443 on the receiver from your local network. Open `https://hush.home.arpa/` in the browser and confirm it loads without a certificate warning. Enter `https://hush.home.arpa` as the Windows client’s receiver URL and use the existing display token.
 
 Keep port 8787 bound to loopback and let Caddy forward the original `Host` header. Smoke Signal uses that header to keep English excerpts and the Windows app strip on its direct loopback view. For those features on the receiver itself, open `http://127.0.0.1:8787/`. [Caddy reverse proxy defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
 
