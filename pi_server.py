@@ -1,0 +1,315 @@
+"""Serve the Hush display and receive LAN updates from its desktop client."""
+
+import argparse
+from base64 import b64decode
+from collections import deque
+from datetime import datetime, timezone
+from functools import lru_cache
+from hashlib import sha256
+from hmac import compare_digest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+from threading import Lock
+from time import monotonic
+
+from windows_apps import app_icon, windows_snapshot
+
+
+STATES = {"quiet", "working", "attention", "landed"}
+KINDS = {"input", "activity", "reply"}
+LEASE_SECONDS = 5 * 60
+TELEMETRY_MAX_AGE_SECONDS = 30
+SUMMARY_HEADER_LIMIT = 32 * 1024
+SUMMARY_LENGTH_LIMIT = 120
+DISPLAY = Path(__file__).with_name("display.html")
+REVISION_META = b'<meta name="display-revision" content="%s">'
+
+
+@lru_cache(maxsize=128)
+def local_app_icon(path):
+    icon = app_icon(path)
+    return icon.decode("ascii") if icon else None
+
+
+def local_app_snapshot():
+    focused, apps = windows_snapshot(include_paths=True)
+    return {"apps": [
+        {"name": name, "icon": local_app_icon(path), "focused": name == focused}
+        for name, path in apps
+    ]}
+
+
+def valid_signal_summary(summary):
+    return (
+        isinstance(summary, str)
+        and 0 < len(summary) <= SUMMARY_LENGTH_LIMIT
+        and bool(summary.strip())
+        and not re.search(r"[\ud800-\udfff]", summary)
+    )
+
+
+def read_signal_summaries(headers):
+    values = headers.get_all("X-Signal-Summaries", [])
+    if len(values) != 1:
+        return {}
+    encoded = values[0]
+    if len(encoded) > SUMMARY_HEADER_LIMIT or not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", encoded):
+        return {}
+    try:
+        summaries = json.loads(b64decode(encoded, altchars=b"-_", validate=True).decode("utf-8"))
+    except (ValueError, RecursionError):
+        return {}
+    if not isinstance(summaries, dict) or len(summaries) > 16:
+        return {}
+    return {
+        signal_id: summary
+        for signal_id, summary in summaries.items()
+        if valid_signal_summary(summary)
+    }
+
+
+def read_client_telemetry(headers):
+    values = headers.get_all("X-Client-Telemetry", [])
+    if len(values) != 1 or len(values[0]) > 80:
+        return None
+    try:
+        fields = json.loads(values[0])
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(fields, dict):
+        return None
+    readings = {}
+    for name in ("cpu", "memory"):
+        value = fields.get(name)
+        if type(value) is int and 0 <= value <= 100:
+            readings[name] = value
+    return readings or None
+
+
+class DisplayState:
+    def __init__(self):
+        self.lock = Lock()
+        self.state = "quiet"
+        self.deadline = 0
+        self.telemetry = None
+        self.telemetry_deadline = 0
+        self.signals = deque(maxlen=12)
+        self.signal_log = deque(maxlen=12)
+        self.seen = deque(maxlen=512)
+        self.stream = secrets.token_hex(8)
+        self.sequence = 0
+
+    def snapshot(self, *, include_summaries=False):
+        with self.lock:
+            now = monotonic()
+            state = self.state if now < self.deadline else "quiet"
+            telemetry = self.telemetry if now < self.telemetry_deadline else None
+            signals = list(self.signals)
+            signal_log = list(self.signal_log)
+
+        def format_signals(entries):
+            return [
+                {
+                    **signal,
+                    "local_time": datetime.fromisoformat(signal["at"]).astimezone().strftime("%H:%M:%S"),
+                    **({"summary": summary} if include_summaries else {}),
+                }
+                for signal, summary in entries
+                if valid_signal_summary(summary)
+            ]
+
+        return {
+            "stream": self.stream,
+            "state": state,
+            "server_time": datetime.now().astimezone().isoformat(timespec="milliseconds"),
+            "signals_have_summaries": True,
+            "signals": format_signals(signals),
+            "signal_log": format_signals(signal_log),
+            **({"telemetry": telemetry} if telemetry else {}),
+        }
+
+    def update(self, payload, summaries=None, telemetry=None):
+        if (
+            not isinstance(payload, dict)
+            or set(payload) != {"state", "signals"}
+            or not isinstance(payload["state"], str)
+            or payload["state"] not in STATES
+            or not isinstance(payload["signals"], list)
+            or len(payload["signals"]) > 16
+        ):
+            raise ValueError
+        for signal in payload["signals"]:
+            if (
+                not isinstance(signal, dict)
+                or set(signal) != {"id", "kind"}
+                or not isinstance(signal["kind"], str)
+                or signal["kind"] not in KINDS
+                or not isinstance(signal["id"], str)
+                or not re.fullmatch(r"[0-9a-f]{32}", signal["id"])
+            ):
+                raise ValueError
+
+        summaries = summaries or {}
+        with self.lock:
+            now = monotonic()
+            self.state = payload["state"]
+            self.deadline = now + LEASE_SECONDS
+            if telemetry:
+                self.telemetry = telemetry
+                self.telemetry_deadline = now + TELEMETRY_MAX_AGE_SECONDS
+            for signal in payload["signals"]:
+                summary = summaries.get(signal["id"])
+                if not valid_signal_summary(summary) or signal["id"] in self.seen:
+                    continue
+                self.seen.append(signal["id"])
+                self.sequence += 1
+                signal_entry = {
+                    "sequence": self.sequence,
+                    "kind": signal["kind"],
+                    "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                }
+                entry = (signal_entry, summary)
+                self.signals.append(entry)
+                if signal["kind"] != "activity":
+                    self.signal_log.append(entry)
+
+
+def handler_for(token, display_path):
+    state = DisplayState()
+    authorization = ("Bearer " + token).encode()
+
+    class Handler(BaseHTTPRequestHandler):
+        def setup(self):
+            self.request.settimeout(5)
+            super().setup()
+
+        def respond(self, body, content_type, status=200, *, revision=None):
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            if revision:
+                self.send_header("X-Display-Revision", revision)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def reply(self, data, status=200, *, revision=None):
+            self.respond(json.dumps(data).encode(), "application/json", status, revision=revision)
+
+        def is_windows_loopback(self):
+            address, port = self.server.server_address
+            host_suffix = "" if port == 80 else f":{port}"
+            hosts = ([f"127.0.0.1{host_suffix}"], [f"localhost{host_suffix}"])
+            return (
+                os.name == "nt"
+                and address == "127.0.0.1"
+                and self.client_address[0] == "127.0.0.1"
+                and self.headers.get_all("Host") in hosts
+                and self.headers.get("Sec-Fetch-Site", "none") in ("same-origin", "none")
+            )
+
+        def is_receiver_loopback(self):
+            peer = ip_address(self.client_address[0])
+            port = self.server.server_port
+            hosts = ([f"127.0.0.1:{port}"], [f"localhost:{port}"])
+            if port == 80:
+                hosts += (["127.0.0.1"], ["localhost"])
+            return (
+                peer.version == 4
+                and peer.is_loopback
+                and self.headers.get_all("Host") in hosts
+                and self.headers.get_all("Sec-Fetch-Site") in (None, ["same-origin"], ["none"])
+            )
+
+        def do_GET(self):
+            if self.path == "/":
+                try:
+                    screen = display_path.read_bytes()
+                except OSError:
+                    self.respond(b"Display file temporarily unavailable.", "text/plain; charset=utf-8", 503)
+                    return
+                revision = sha256(screen).hexdigest()
+                screen = screen.replace(REVISION_META % b"", REVISION_META % revision.encode("ascii"), 1)
+                self.respond(screen, "text/html; charset=utf-8")
+            elif self.path == "/api/state":
+                try:
+                    revision = sha256(display_path.read_bytes()).hexdigest()
+                except OSError:
+                    revision = None
+                self.reply(state.snapshot(include_summaries=self.is_receiver_loopback()), revision=revision)
+            elif self.path == "/api/local-apps" and self.is_windows_loopback():
+                self.reply(local_app_snapshot())
+            else:
+                self.reply({"error": "Not found"}, 404)
+
+        def do_POST(self):
+            if self.path != "/api/update":
+                self.reply({"error": "Not found"}, 404)
+                return
+            if not compare_digest(self.headers.get("Authorization", "").encode(), authorization):
+                self.reply({"error": "Invalid display token"}, 401)
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.reply({"error": "Expected application/json"}, 415)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", ""))
+                if not 0 < size <= 4096:
+                    raise ValueError
+                state.update(
+                    json.loads(self.rfile.read(size)),
+                    read_signal_summaries(self.headers),
+                    read_client_telemetry(self.headers),
+                )
+            except (ValueError, TimeoutError, RecursionError):
+                self.reply({"error": "Invalid update"}, 400)
+                return
+            self.reply({"ok": True})
+
+        def log_message(self, fmt, *args):
+            # The screen polls often. Keep regular request logs out of the console.
+            pass
+
+    return Handler
+
+
+def load_token(path):
+    try:
+        with path.open(encoding="ascii") as stream:
+            token = stream.read().strip()
+    except FileNotFoundError:
+        token = secrets.token_urlsafe(32)
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as stream:
+            stream.write(token + "\n")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{24,128}", token):
+        raise ValueError("The token file must contain 24–128 letters, digits, underscores, or dashes.")
+    return token
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--host", default="0.0.0.0", help="listen address (default: all IPv4 interfaces)")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--token-file", type=Path, default=Path(__file__).with_name("hush.token"))
+    args = parser.parse_args()
+    try:
+        DISPLAY.read_bytes()
+        token = load_token(args.token_file)
+        with ThreadingHTTPServer((args.host, args.port), handler_for(token, DISPLAY)) as server:
+            print(f"Hush is listening on {args.host}:{server.server_port}", flush=True)
+            print(f"Desktop token file: {args.token_file.resolve()}", flush=True)
+            server.serve_forever()
+    except (OSError, ValueError) as error:
+        parser.exit(1, f"Hush could not start: {error}\n")
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,743 @@
+"""Windows publisher for the Hush Raspberry Pi display."""
+
+import argparse
+from base64 import urlsafe_b64encode
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import re
+from threading import Event, Thread
+from time import monotonic, time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import uuid4
+
+from windows_apps import WindowsTelemetry, windows_snapshot
+
+
+MAX_RECORD = 512 * 1024
+READ_BATCH = 4 * 1024 * 1024
+SESSION_FRESHNESS = 30 * 60
+QUIET_SECONDS = 5 * 60
+SUMMARY_LIMIT = 120
+INPUT_CONTEXT_WINDOW = 5
+COMMENTARY_PAIR_WINDOW = 2
+TOOL_CALLS = {"function_call", "custom_tool_call", "web_search_call", "image_generation_call"}
+TURN_ENDS = {"task_complete", "turn_aborted", "task_aborted"}
+TURN_EVENTS = TURN_ENDS | {"task_started"}
+TEXT_PARTS = {"input_text", "output_text", "text", "Text"}
+INVALID_TEXT_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
+RESPONSE_ANNOTATIONS = re.compile(r"<response-annotations>.*?</response-annotations>", re.DOTALL)
+RESPONSE_ENVELOPES = ("codex_delegation", "send_user_message_question_reply")
+MANUAL_SIGNALS = {
+    "input": "Marked an input.",
+    "activity": "Marked activity.",
+    "reply": "Marked a reply.",
+}
+GUARDIAN_REVIEW_FIELDS = {"outcome", "rationale", "risk_level", "user_authorization"}
+GUARDIAN_REVIEW_SUMMARIES = {"allow": "Tool action approved.", "deny": "Tool action denied."}
+DISPLAY_STATES = {
+    "Follow Codex": None,
+    "Quiet": "quiet",
+    "Brewing": "working",
+    "Needs a nudge": "attention",
+    "Something landed": "landed",
+}
+
+
+def text_parts(content):
+    if isinstance(content, str):
+        return [content]
+    if not isinstance(content, list):
+        return []
+    return [
+        part["text"] for part in content
+        if isinstance(part, dict) and isinstance(part.get("type"), str)
+        and part["type"] in TEXT_PARTS and isinstance(part.get("text"), str)
+    ]
+
+
+def context_source(record_type, kind, payload, is_subagent):
+    if record_type == "event_msg":
+        if kind == "user_message":
+            return "input", text_parts(payload.get("message"))
+        if kind == "agent_message" and payload.get("phase") == "commentary":
+            return "activity", text_parts(payload.get("message"))
+        item = payload.get("item")
+        if kind == "item_completed" and isinstance(item, dict):
+            # Delegated work can inject UserMessage items without a client submission.
+            if item.get("type") == "UserMessage" and (not is_subagent or item.get("client_id")):
+                return "input", text_parts(item.get("content"))
+            if item.get("type") == "AgentMessage" and item.get("phase") == "commentary":
+                return "activity", text_parts(item.get("content"))
+    if record_type == "response_item" and kind == "message":
+        if payload.get("role") == "user" and not is_subagent:
+            parts = text_parts(payload.get("content"))
+            if payload.get("client_id"):
+                return "input", parts
+            metadata = payload.get("internal_chat_message_metadata_passthrough")
+            entries = metadata.get("content_item_metadata") if isinstance(metadata, dict) else None
+            # Response items can contain setup or bundled history. Accept only
+            # a single item the rollout explicitly attributes to the user.
+            if (
+                isinstance(entries, list) and len(entries) == 1 and isinstance(entries[0], dict)
+                and entries[0].get("provenance") == {"type": "user"} and len(parts) <= 1
+            ):
+                if parts:
+                    part = parts[0].strip()
+                    if any(part.startswith(f"<{tag}>") and part.endswith(f"</{tag}>") for tag in RESPONSE_ENVELOPES):
+                        return None, ()
+                    parts = [RESPONSE_ANNOTATIONS.sub(" ", part)]
+                return "input", parts
+        if payload.get("role") == "assistant" and payload.get("phase") == "commentary":
+            return "activity", text_parts(payload.get("content"))
+    return None, ()
+
+
+def clean_signal_text(text):
+    if not isinstance(text, str):
+        return None
+    text = " ".join(INVALID_TEXT_CHARACTERS.sub(" ", text).split())
+    return text if any(character.isprintable() and not character.isspace() for character in text) else None
+
+
+def work_excerpt(parts):
+    return clean_signal_text(" ".join(parts))
+
+
+def session_source(record):
+    if not isinstance(record, dict) or record.get("type") != "session_meta":
+        return None
+    payload = record.get("payload")
+    return payload.get("source") if isinstance(payload, dict) else None
+
+
+def rollout_event(record):
+    if not isinstance(record, dict):
+        return None
+    payload = record.get("payload")
+    timestamp = record.get("timestamp")
+    if not isinstance(payload, dict) or not isinstance(timestamp, str):
+        return None
+    if timestamp.endswith("Z"):
+        timestamp = timestamp[:-1] + "+00:00"
+    try:
+        stamp = datetime.fromisoformat(timestamp)
+        if stamp.tzinfo is None:
+            return None
+        at = stamp.timestamp()
+    except (ValueError, OverflowError, OSError):
+        return None
+    kind = payload.get("type")
+    if kind is not None and not isinstance(kind, str):
+        return None
+    return record.get("type"), kind, payload, at
+
+
+def reply_excerpt(content, is_guardian):
+    parts = text_parts(content)
+    if not is_guardian or not any(part.lstrip().startswith(("{", "[")) for part in parts):
+        return work_excerpt(parts)
+    if len(parts) != 1:
+        return None
+    try:
+        review = json.loads(parts[0])
+    except (ValueError, RecursionError):
+        return None
+    if (
+        not isinstance(review, dict) or not review.keys() <= GUARDIAN_REVIEW_FIELDS
+        or not all(isinstance(value, str) for value in review.values())
+    ):
+        return None
+    return GUARDIAN_REVIEW_SUMMARIES.get(review.get("outcome"))
+
+
+@dataclass
+class Signal:
+    kind: str
+    summary: str | None = None
+    awaiting_summary: bool = False
+
+
+@dataclass
+class RolloutRecovery:
+    end: int
+    discarding: bool = False
+    recent_at: float = float("-inf")
+    activity: dict[str | None, float] = field(default_factory=dict)
+
+
+@dataclass
+class Session:
+    file_id: tuple[int, int]
+    size: int | None = None
+    offset: int = 0
+    discarding: bool = False
+    has_backlog: bool = False
+    recovery: RolloutRecovery | None = None
+    recovery_deferred: bool = False
+    replay_until: int = 0
+    is_guardian: bool = False
+    is_subagent: bool = False
+    turn: str | None = None
+    finished_turn: str | None = None
+    last_event_at: float = float("-inf")
+    input_context: tuple[float, str | None, str] | None = None
+    input_signal: Signal | None = None
+    last_commentary: tuple[int, float, str, str] | None = None
+
+    def read_source(self, record):
+        source = session_source(record)
+        self.is_subagent = isinstance(source, dict) and "subagent" in source
+        self.is_guardian = source == {"subagent": {"other": "guardian"}}
+
+    def record_input(self, signals, summary):
+        if self.input_signal is None:
+            self.input_signal = Signal("input", summary, awaiting_summary=summary is None)
+            signals.append(self.input_signal)
+        elif summary and self.input_signal.awaiting_summary:
+            self.input_signal.summary = summary
+            self.input_signal.awaiting_summary = False
+
+
+class CodexActivity:
+    def __init__(self, folder):
+        self.folder = folder
+        self.sessions = {}
+        self.state = "quiet"
+        self.quiet_at = 0
+        self.last_completion = None
+        self.pending_reply = False
+        self.next_activity = 0
+        self.pending_activity = None
+        self.started_at = None
+        self.deferred_signals = []
+
+    def accept(self, record, session, now, signals, signals_after):
+        event = rollout_event(record)
+        if event is None:
+            return
+        record_type, kind, payload, at = event
+        if at < session.last_event_at:
+            return
+
+        turn = payload.get("turn_id")
+        emit = at >= signals_after
+        context_kind, parts = context_source(record_type, kind, payload, session.is_subagent)
+        if emit and context_kind == "input" and (turn is None or turn != session.finished_turn):
+            summary = work_excerpt(parts)
+            if session.turn is not None and turn in (None, session.turn):
+                session.record_input(signals, summary)
+            elif session.turn is None:
+                if session.input_context and summary is None:
+                    context_at, context_turn, context_summary = session.input_context
+                    if context_turn in (None, turn) and at - context_at <= INPUT_CONTEXT_WINDOW:
+                        summary = context_summary
+                session.input_context = (at, turn if isinstance(turn, str) else None, summary)
+        if record_type == "event_msg" and kind == "task_started":
+            if not isinstance(turn, str) or turn == session.finished_turn:
+                return
+            if turn != session.turn:
+                if session.input_signal:
+                    session.input_signal.awaiting_summary = False
+                session.input_signal = None
+                if emit and session.input_context:
+                    context_at, context_turn, context_summary = session.input_context
+                    if context_turn in (None, turn) and 0 <= at - context_at <= INPUT_CONTEXT_WINDOW:
+                        session.record_input(signals, context_summary)
+                session.input_context = None
+                session.last_commentary = None
+            session.turn = turn
+        elif record_type == "event_msg" and kind in TURN_ENDS:
+            if isinstance(turn, str) and (turn == session.finished_turn or session.turn not in (None, turn)):
+                return
+            had_turn = session.turn is not None
+            session.finished_turn = turn if isinstance(turn, str) else session.turn
+            session.turn = None
+            if session.input_signal:
+                session.input_signal.awaiting_summary = False
+                session.input_signal = None
+            session.input_context = None
+            if emit:
+                message = payload.get("last_agent_message")
+                replied = kind == "task_complete" and bool(message)
+                if kind == "task_complete":
+                    summary = reply_excerpt(message, session.is_guardian)
+                    signals.append(Signal("reply", summary))
+                if replied:
+                    self.pending_reply = True
+                # Rollout files are read by path, so compare event times across chats.
+                completion = (at, replied, had_turn)
+                if self.last_completion is None or completion > self.last_completion:
+                    self.last_completion = completion
+        elif (
+            session.turn is not None
+            and (turn == session.turn or (turn is None and record_type == "response_item"))
+        ):
+            if context_kind == "activity":
+                commentary = hash("".join(parts).strip())
+                previous = session.last_commentary
+                # Codex can write the same commentary as both an event and a response item.
+                duplicate = (
+                    previous is not None and commentary == previous[0] and at - previous[1] <= COMMENTARY_PAIR_WINDOW
+                    and (record_type, kind) != previous[2:]
+                )
+                if not duplicate:
+                    session.last_commentary = (commentary, at, record_type, kind)
+                if emit and not duplicate:
+                    summary = work_excerpt(parts)
+                    if self.pending_activity is None:
+                        self.pending_activity = Signal("activity", summary)
+                    elif summary:
+                        self.pending_activity.summary = summary
+            if record_type == "response_item" and kind in TOOL_CALLS:
+                if session.input_signal:
+                    session.input_signal.awaiting_summary = False
+                if emit and now >= self.next_activity and self.pending_activity is None:
+                    self.pending_activity = Signal("activity", "Requested a tool action.")
+        else:
+            return
+        session.last_event_at = at
+
+    def recover_turn(self, stream, session, batch, fresh_after):
+        recovery = session.recovery
+        start = max(0, recovery.end - batch)
+        aligned = start == 0
+        if start:
+            stream.seek(start - 1)
+            aligned = stream.read(1) == b"\n"
+        else:
+            stream.seek(0)
+        block = stream.read(recovery.end - start)
+        cursor = block.rfind(b"\n") + 1 if recovery.discarding else len(block)
+        while cursor:
+            line_start = block.rfind(b"\n", 0, cursor - 1 if block[cursor - 1] == 10 else cursor) + 1
+            if line_start == 0 and not aligned:
+                break
+            raw = block[line_start:cursor] if cursor - line_start <= MAX_RECORD else None
+            cursor = line_start
+            if not raw:
+                continue
+            try:
+                event = rollout_event(json.loads(raw))
+            except (ValueError, RecursionError):
+                continue
+            if event is None:
+                continue
+            record_type, kind, payload, at = event
+            turn = payload.get("turn_id")
+            before_tail = start + line_start < session.offset
+            if (
+                record_type == "event_msg" and kind in TURN_EVENTS
+                and (kind in TURN_ENDS or isinstance(turn, str))
+            ):
+                if before_tail:
+                    session.last_event_at = at
+                    if kind == "task_started":
+                        session.turn = turn
+                        session.last_event_at = max(
+                            at, recovery.activity.get(turn, at), recovery.activity.get(None, at),
+                        )
+                    else:
+                        session.finished_turn = turn if isinstance(turn, str) else None
+                return False
+            if at >= fresh_after:
+                recovery.recent_at = max(recovery.recent_at, at)
+                if before_tail and (isinstance(turn, str) or (turn is None and record_type == "response_item")):
+                    recovery.activity[turn] = max(at, recovery.activity.get(turn, at))
+            elif recovery.recent_at < fresh_after:
+                # A dormant rollout can wake up on append even with an old modification time.
+                session.recovery_deferred = True
+                return False
+        if cursor and cursor < len(block):
+            # Resume at the newline after the partial record at the start of this block.
+            recovery.end = start + cursor
+            recovery.discarding = False
+        else:
+            recovery.end = start
+            recovery.discarding = not aligned
+        return recovery.end > 0
+
+    def read_session(self, path, size, session, now, signals, signals_after, fresh_after):
+        with path.open("rb") as stream:
+            if session.size is None and signals_after == float("inf"):
+                session.replay_until = size
+            if session.size is None and size > MAX_RECORD:
+                # The tail can omit the metadata that identifies delegated work.
+                raw = stream.readline(MAX_RECORD + 1)
+                if len(raw) <= MAX_RECORD and raw.endswith(b"\n"):
+                    try:
+                        session.read_source(json.loads(raw))
+                    except (ValueError, RecursionError):
+                        pass
+                session.offset = size - MAX_RECORD
+                stream.seek(session.offset - 1)
+                session.discarding = stream.read(1) != b"\n"
+                session.recovery = RolloutRecovery(size)
+            elif session.recovery_deferred:
+                session.recovery_deferred = False
+                session.recovery = RolloutRecovery(size)
+            if session.recovery is not None:
+                # Check the ordinary tail first, then spend the remaining budget only if needed.
+                budget = READ_BATCH
+                if session.recovery.end == size:
+                    if not self.recover_turn(stream, session, MAX_RECORD, fresh_after):
+                        budget = 0
+                    else:
+                        budget -= MAX_RECORD
+                if budget and self.recover_turn(stream, session, budget, fresh_after):
+                    return True
+                session.recovery = None
+            stream.seek(session.offset)
+            end = min(size, session.offset + READ_BATCH)
+            while session.offset < end:
+                raw = stream.readline(min(MAX_RECORD + 1, size - session.offset))
+                if not raw:
+                    return False
+                newline = raw.endswith(b"\n")
+                if session.discarding or len(raw) > MAX_RECORD:
+                    session.offset = stream.tell()
+                    session.discarding = not newline
+                    continue
+                try:
+                    record = json.loads(raw)
+                except (ValueError, RecursionError):
+                    if not newline:
+                        return False  # Retry an unfinished record when the file grows.
+                else:
+                    if session.offset == 0:
+                        session.read_source(record)
+                    emit_after = float("inf") if session.offset < session.replay_until else signals_after
+                    self.accept(record, session, now, signals, emit_after)
+                session.offset = stream.tell()
+            return session.offset < size
+
+    def poll(self, now):
+        wall_now = time()
+        fresh_after = wall_now - SESSION_FRESHNESS
+        signals_after = float("inf") if self.started_at is None else max(fresh_after, self.started_at)
+        if self.started_at is None:
+            self.started_at = wall_now
+        signals = self.deferred_signals
+        previous_count = len(signals)
+        active = 0
+        recovering_live_work = False
+        previous_completion = self.last_completion
+        # Older chats can append new records without refreshing their modification time.
+        for path in sorted(self.folder.rglob("rollout-*.jsonl")):
+            try:
+                stat = path.stat()
+                file_id = stat.st_dev, stat.st_ino
+                session = self.sessions.get(path)
+                if (
+                    session is None or session.file_id != file_id
+                    or (session.size is not None and stat.st_size < session.size)
+                ):
+                    session = self.sessions[path] = Session(file_id)
+                if stat.st_size != session.size or session.has_backlog:
+                    session.has_backlog = self.read_session(
+                        path, stat.st_size, session, now, signals, signals_after, fresh_after,
+                    )
+                    session.size = stat.st_size
+            except OSError:
+                continue
+            if session.turn is not None and session.last_event_at >= fresh_after:
+                active += 1
+            if session.recovery is not None and session.recovery.recent_at >= fresh_after:
+                recovering_live_work = True
+
+        if now >= self.quiet_at:
+            self.state = "quiet"
+        if active or (self.pending_reply and recovering_live_work):
+            self.state = "working"
+            self.quiet_at = now + QUIET_SECONDS
+        elif self.pending_reply:
+            self.pending_reply = False
+            self.state = "landed"
+            self.quiet_at = now + QUIET_SECONDS
+        elif self.last_completion != previous_completion:
+            _, _, had_turn = self.last_completion
+            if had_turn or self.state == "quiet":
+                self.state = "working"
+            self.quiet_at = now + QUIET_SECONDS
+        if self.pending_activity is not None and now >= self.next_activity:
+            signals.append(self.pending_activity)
+            self.pending_activity = None
+            self.next_activity = now + 12
+        # A second record can supply a missing summary. Wait at most one poll while
+        # keeping the signal order even when a later chat reports fresh activity.
+        ready = next(
+            (index for index in range(previous_count, len(signals)) if signals[index].awaiting_summary),
+            len(signals),
+        )
+        self.deferred_signals = signals[ready:]
+        for signal in signals[:ready]:
+            signal.awaiting_summary = False
+        return self.state, active, signals[:ready]
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def update_endpoint(address):
+    address = address.strip()
+    if "://" not in address:
+        address = "http://" + address
+    parts = urlsplit(address)
+    if (
+        parts.scheme not in {"http", "https"} or not parts.hostname
+        or parts.username or parts.password or parts.query or parts.fragment
+        or parts.path not in {"", "/"} or any(char.isspace() for char in address)
+    ):
+        raise ValueError("Enter a Pi address such as http://raspberrypi.local:8787.")
+    return address.rstrip("/") + "/api/update"
+
+
+class Publisher:
+    def __init__(self, endpoint, token):
+        self.endpoint = endpoint
+        self.token = token
+        self.opener = build_opener(ProxyHandler({}), NoRedirect())
+        self.pending = deque(maxlen=48)
+        self.last_state = None
+        self.next_attempt = 0
+        local_app_data = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+        self.dropped_signals_log = Path(local_app_data) / "Smoke Signal" / "dropped-signals.log"
+
+    def pulse(self, kind, summary=None):
+        summary = clean_signal_text(summary)
+        if summary and self.token and self.token in summary:
+            replacement = " " if self.token in "[redacted]" else "[redacted]"
+            summary = clean_signal_text(summary.replace(self.token, replacement))
+        if summary and len(summary) > SUMMARY_LIMIT:
+            summary = clean_signal_text(summary[:SUMMARY_LIMIT])
+        if not summary or (self.token and self.token in summary):
+            self.log_dropped_signal(kind)
+            return
+        self.pending.append((uuid4().hex, kind, summary))
+
+    def log_dropped_signal(self, kind):
+        stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        kind = kind if kind in MANUAL_SIGNALS else "unknown"
+        try:
+            self.dropped_signals_log.parent.mkdir(parents=True, exist_ok=True)
+            with self.dropped_signals_log.open("a", encoding="utf-8") as log:
+                log.write(f"{stamp} {kind} no_text\n")
+        except OSError:
+            pass
+
+    def send(self, state, now, telemetry=None):
+        if now < self.next_attempt:
+            return None
+        if not self.pending and state == self.last_state:
+            return None
+
+        batch = list(self.pending)[:16]
+        signals = [{"id": signal_id, "kind": kind} for signal_id, kind, _ in batch]
+        summaries = {signal_id: summary for signal_id, _, summary in batch}
+        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        if telemetry:
+            headers["X-Client-Telemetry"] = json.dumps(telemetry, separators=(",", ":"))
+        if summaries:
+            content = json.dumps(summaries, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+            headers["X-Signal-Summaries"] = urlsafe_b64encode(content).decode("ascii")
+        request = Request(
+            self.endpoint, json.dumps({"state": state, "signals": signals}).encode(), headers,
+        )
+        try:
+            with self.opener.open(request, timeout=2):
+                pass
+        except HTTPError as error:
+            self.next_attempt = now + 4
+            if error.code == 401:
+                return "Token rejected. Check the token from the Pi."
+            return f"Pi returned HTTP {error.code}. Retrying."
+        except (OSError, URLError, ValueError):
+            self.next_attempt = now + 4
+            return "Pi unreachable. Retrying."
+        for _ in batch:
+            self.pending.popleft()
+        self.last_state = state
+        return "Connected"
+
+
+def monitor(endpoint, token, folder, stop, commands, updates):
+    codex = CodexActivity(folder)
+    publisher = Publisher(endpoint, token)
+    last_heartbeat = float("-inf")
+    override = None
+    previous_focus = stable_focus = ""
+    focus_ticks = 0
+    status = "Connecting"
+    with WindowsTelemetry() as telemetry:
+        sampled = {}
+        while not stop.is_set():
+            try:
+                while True:
+                    action, value = commands.get_nowait()
+                    if action == "state":
+                        override = value
+                    else:
+                        publisher.pulse(value, MANUAL_SIGNALS[value])
+            except Empty:
+                pass
+            active_app, apps = windows_snapshot()
+            if active_app == previous_focus:
+                focus_ticks += 1
+            else:
+                previous_focus, focus_ticks = active_app, 1
+            if focus_ticks == 2 and active_app and active_app != "Hush Desktop":
+                if stable_focus and active_app != stable_focus:
+                    publisher.pulse("activity", "Switched apps.")
+                stable_focus = active_app
+            now = monotonic()
+            state, active_turns, signals = codex.poll(now)
+            for signal in signals:
+                publisher.pulse(signal.kind, signal.summary)
+            state = override or state
+            if now - last_heartbeat >= 10:
+                sampled = telemetry.sample()
+                publisher.last_state = None
+                last_heartbeat = now
+            status = publisher.send(state, now, sampled) or status
+            updates.put((status, state, active_turns, active_app, apps, folder.is_dir()))
+            stop.wait(1)
+
+
+def main():
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    default_home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
+    parser.add_argument("--sessions", type=Path, default=default_home / "sessions")
+    args = parser.parse_args()
+
+    root = tk.Tk()
+    root.title("Smoke Signal · Hush Desktop")
+    if os.name == "nt":
+        root.iconbitmap(default=str(Path(__file__).with_name("assets") / "smoke-signal.ico"))
+    root.minsize(480, 345)
+    frame = ttk.Frame(root, padding=16)
+    frame.pack(fill="both", expand=True)
+    frame.columnconfigure(1, weight=1)
+
+    address = tk.StringVar(value="http://raspberrypi.local:8787")
+    token = tk.StringVar()
+    mode = tk.StringVar(value="Follow Codex")
+    status = tk.StringVar(value="Disconnected")
+    state_text = tk.StringVar(value="—")
+    active_text = tk.StringVar(value="—")
+
+    fields = []
+    for row, (label, variable, masked) in enumerate([
+        ("Pi address", address, False), ("Display token", token, True),
+    ]):
+        ttk.Label(frame, text=label).grid(row=row, column=0, sticky="w", pady=4)
+        field = ttk.Entry(frame, textvariable=variable, show="•" if masked else "")
+        field.grid(row=row, column=1, sticky="ew", padx=(12, 0), pady=4)
+        fields.append(field)
+
+    ttk.Label(frame, text="Public state").grid(row=3, column=0, sticky="w", pady=4)
+    mode_box = ttk.Combobox(frame, textvariable=mode, values=list(DISPLAY_STATES), state="readonly")
+    mode_box.grid(row=3, column=1, sticky="ew", padx=(12, 0), pady=4)
+    ttk.Label(frame, textvariable=state_text).grid(row=4, column=1, sticky="w", padx=(12, 0))
+    ttk.Label(frame, text="Active app (local)").grid(row=6, column=0, sticky="w", pady=4)
+    ttk.Label(frame, textvariable=active_text).grid(row=6, column=1, sticky="w", padx=(12, 0))
+    ttk.Label(frame, text="Open apps (local)").grid(row=7, column=0, sticky="nw", pady=4)
+    app_list = tk.Listbox(frame, height=5, exportselection=False)
+    app_list.grid(row=7, column=1, sticky="nsew", padx=(12, 0), pady=4)
+    frame.rowconfigure(7, weight=1)
+    ttk.Label(frame, textvariable=status, wraplength=450).grid(row=8, columnspan=2, sticky="w", pady=(8, 0))
+
+    buttons = ttk.Frame(frame)
+    buttons.grid(row=5, column=1, sticky="w", padx=(12, 0), pady=4)
+    commands, updates = SimpleQueue(), SimpleQueue()
+    worker = stop = None
+    listed_apps = ()
+
+    def connect():
+        nonlocal worker, stop, commands, updates
+        if worker and worker.is_alive():
+            stop.set()
+            status.set("Disconnecting")
+            return
+        try:
+            endpoint = update_endpoint(address.get())
+            if not token.get().strip():
+                raise ValueError("Enter the display token from the Pi.")
+        except ValueError as error:
+            messagebox.showerror("Hush Desktop", str(error), parent=root)
+            return
+        commands, updates = SimpleQueue(), SimpleQueue()
+        commands.put(("state", DISPLAY_STATES[mode.get()]))
+        stop = Event()
+        worker = Thread(
+            target=monitor, args=(endpoint, token.get().strip(), args.sessions, stop, commands, updates),
+            daemon=True,
+        )
+        worker.start()
+        status.set("Connecting")
+        connect_button.config(text="Disconnect")
+        for field in fields:
+            field.config(state="disabled")
+        for button in pulse_buttons:
+            button.config(state="normal")
+
+    connect_button = ttk.Button(frame, text="Connect", command=connect)
+    connect_button.grid(row=2, column=1, sticky="w", padx=(12, 0), pady=(4, 9))
+    pulse_buttons = []
+    for kind in ("input", "activity", "reply"):
+        button = ttk.Button(buttons, text=kind.title(), command=lambda value=kind: commands.put(("signal", value)))
+        button.pack(side="left", padx=(0, 4))
+        button.config(state="disabled")
+        pulse_buttons.append(button)
+    mode_box.bind("<<ComboboxSelected>>", lambda _: commands.put(("state", DISPLAY_STATES[mode.get()])))
+
+    def refresh():
+        nonlocal worker, listed_apps
+        snapshot = None
+        try:
+            while True:
+                snapshot = updates.get_nowait()
+        except Empty:
+            pass
+        if snapshot:
+            connection, state, turns, active_app, apps, folder_found = snapshot
+            state_text.set(f"{next(label for label, value in DISPLAY_STATES.items() if value == state)} · {turns} active Codex turn(s)")
+            active_text.set(active_app or "—")
+            status.set(connection + ("" if folder_found else " · Codex session folder unavailable"))
+            if apps != listed_apps:
+                app_list.delete(0, tk.END)
+                if apps:
+                    app_list.insert(tk.END, *apps)
+                listed_apps = apps
+        if worker and not worker.is_alive():
+            status.set("Disconnected" if stop.is_set() else "Publisher stopped")
+            connect_button.config(text="Connect")
+            for field in fields:
+                field.config(state="normal")
+            for button in pulse_buttons:
+                button.config(state="disabled")
+            worker = None
+        root.after(250, refresh)
+
+    def close():
+        if stop:
+            stop.set()
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    refresh()
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

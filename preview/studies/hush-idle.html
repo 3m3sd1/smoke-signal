@@ -1,0 +1,193 @@
+<div id="hush-terminal">
+  <section class="unit" data-state="working" aria-label="Hush public status display">
+    <header class="bezel" aria-hidden="true"><strong>HUSH</strong><span class="vents"></span><span class="pilot"></span><span class="dial"></span></header>
+    <div class="tube">
+      <div class="portrait" aria-hidden="true">
+        <div class="graticule"></div>
+        <div class="ninja">
+          <div class="katana"><span class="grip"></span><span class="guard"></span><span class="sheath"></span></div>
+          <div class="scarf-tail"></div>
+          <div class="body"><span class="strap"></span><span class="satchel"></span></div>
+          <div class="hood">
+            <span class="seam"></span>
+            <div class="opening"><i class="eye left"></i><i class="eye right"></i><i class="blush left"></i><i class="blush right"></i></div>
+            <span class="mask"><i class="stitch"></i></span>
+          </div>
+          <div class="note"><span>!</span></div><div class="hand"></div>
+        </div>
+      </div>
+      <div class="readout" aria-live="polite"><h2>Things are brewing</h2><p>A few things are in motion.</p></div>
+    </div>
+  </section>
+  <div class="moods" role="group" aria-label="Preview Hush’s poses">
+    <button type="button" class="cursor-interaction" data-pose="working" aria-pressed="true">Brewing</button>
+    <button type="button" class="cursor-interaction" data-pose="attention" aria-pressed="false">Needs a nudge</button>
+    <button type="button" class="cursor-interaction" data-pose="landed" aria-pressed="false">Something landed</button>
+    <button type="button" class="cursor-interaction" data-pose="quiet" aria-pressed="false">Quiet</button>
+  </div>
+</div>
+<style>
+  #hush-terminal { color-scheme:light dark;font:14px/1.45 Consolas,ui-monospace,monospace; }
+  #hush-terminal .unit {
+    --signal:#a7ebc7;--cloth:#233e36;--stitch:#ffc477;--shadow:#101d18;--edge:#688a73;--skin:#d7dbab;
+    padding:8px;background:#36382e;border:1px solid #79735b;border-radius:12px;
+    box-shadow:inset 0 0 0 2px #222921,inset 0 2px 0 3px #535545;
+  }
+  #hush-terminal [data-state="attention"] { --signal:#ffd084; }
+  #hush-terminal [data-state="landed"] { --signal:#d6f3a7; }
+  #hush-terminal [data-state="quiet"] { --signal:#a3bfb0; }
+  #hush-terminal .bezel {
+    display:flex;align-items:center;gap:12px;padding:5px 10px;margin-bottom:5px;
+    border-radius:5px 5px 2px 2px;border:1px solid #24291f;
+    background:linear-gradient(#b9b29a,#8b8a70);color:#1d251d;
+  }
+  #hush-terminal .bezel strong { letter-spacing:.23em; }
+  #hush-terminal .vents { width:68px;height:10px;margin-left:auto;background:repeating-linear-gradient(90deg,#313629 0 3px,transparent 3px 8px); }
+  #hush-terminal .pilot { width:7px;height:7px;border-radius:50%;background:var(--signal);box-shadow:0 0 0 2px #53563e,0 0 10px var(--signal); }
+  #hush-terminal .dial { width:18px;height:18px;border:1px solid #24271e;border-radius:50%;background:radial-gradient(circle at 33% 27%,#696852,#303629 72%);position:relative; }
+  #hush-terminal .dial::after { content:'';position:absolute;width:2px;height:5px;top:2px;left:7px;background:#d3caaf;rotate:-17deg; }
+  #hush-terminal .tube {
+    min-height:260px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);overflow:hidden;position:relative;
+    background:radial-gradient(ellipse at 25% 46%,#223b2c,#14261e 50%,#0b1713);border:1px solid #567151;border-radius:8px;color:#e2ead9;
+  }
+  #hush-terminal .tube::before {
+    content:'';position:absolute;inset:0;z-index:5;pointer-events:none;
+    background:linear-gradient(180deg,transparent 44%,#a7ebc71a 50%,#a7ebc709 54%,transparent 59%);
+    animation:hush-crt-sweep 6.5s linear infinite;
+  }
+  #hush-terminal .tube::after {
+    content:'';position:absolute;inset:0;z-index:6;pointer-events:none;
+    background:repeating-linear-gradient(0deg,transparent 0 3px,#050d0a35 3px 4px);
+    box-shadow:inset 0 0 27px #050f0ba8;animation:hush-crt-lines 1.7s linear infinite;
+  }
+  @keyframes hush-crt-sweep {
+    0% { transform:translateY(-65%); }
+    72%,100% { transform:translateY(65%); }
+  }
+  @keyframes hush-crt-lines { to { background-position-y:4px; } }
+  #hush-terminal .portrait { position:relative;overflow:hidden;min-height:238px;display:grid;place-items:center; }
+  #hush-terminal .graticule { position:absolute;width:194px;height:194px;border:1px solid #789d7050;border-radius:50%;background:repeating-linear-gradient(0deg,transparent 0 16px,#83a58120 16px 17px),repeating-linear-gradient(90deg,transparent 0 16px,#83a58120 16px 17px); }
+  #hush-terminal .ninja { --lift:42px;position:absolute;bottom:14px;left:50%;width:196px;height:212px;transform:translate(-50%,var(--lift));transition:transform 370ms cubic-bezier(.2,.75,.3,1.2); }
+  #hush-terminal [data-state="attention"] .ninja { --lift:0px; }
+  #hush-terminal [data-state="landed"] .ninja { --lift:8px; }
+  #hush-terminal [data-state="quiet"] .ninja { --lift:175px; }
+  #hush-terminal .katana { position:absolute;left:94px;top:-31px;width:17px;height:243px;rotate:37deg;transform-origin:center 63%;pointer-events:none; }
+  #hush-terminal .grip { position:absolute;left:3px;top:0;width:12px;height:43px;border:1px solid #24291f;border-radius:4px;background:repeating-linear-gradient(143deg,#c8b17a 0 3px,#4c533d 3px 7px);box-shadow:inset -3px 0 #232e2780,0 0 7px #d6c48e30; }
+  #hush-terminal .guard { position:absolute;left:-3px;top:40px;width:23px;height:7px;border:1px solid #302e22;border-radius:4px;background:#bc9c63;box-shadow:inset 0 2px #e9c984; }
+  #hush-terminal .sheath { position:absolute;left:1px;top:49px;bottom:0;width:14px;border:1px solid #192620;border-radius:3px 3px 7px 7px;background:linear-gradient(90deg,#869b72 0 17%,#4e6954 17% 67%,#283b31 67%);box-shadow:inset 0 -5px #ad9560; }
+  #hush-terminal .hood {
+    position:absolute;left:11px;top:7px;width:163px;height:135px;
+    border:2px solid var(--shadow);border-radius:52% 49% 42% 40% / 65% 60% 36% 32%;
+    background:radial-gradient(ellipse at 39% 23%,#486455 0%,var(--cloth) 60%,#152921);
+    box-shadow:inset 2px 3px #9ec3a270,inset -9px -10px #101d184f,0 0 20px #a7ebc72a;
+    rotate:-5deg;transition:rotate 240ms ease;
+  }
+  #hush-terminal [data-state="attention"] .hood { rotate:4deg; }
+  #hush-terminal [data-state="landed"] .hood { rotate:-10deg; }
+  #hush-terminal .seam { position:absolute;left:30px;right:30px;top:17px;height:31px;border-top:1px dashed #9cc7aa8a;border-radius:50%;rotate:5deg; }
+  #hush-terminal .opening {
+    position:absolute;left:16px;right:16px;top:49px;height:45px;overflow:hidden;
+    border:2px solid #14261b;border-radius:40% 42% 28% 25% / 38% 43% 32% 29%;
+    background:var(--skin);box-shadow:inset 0 4px #aab988;
+  }
+  #hush-terminal .eye { position:absolute;top:13px;width:23px;height:12px;background:#142820;border-radius:40%; }
+  #hush-terminal .eye.left { left:23px;rotate:12deg; } #hush-terminal .eye.right { right:23px;rotate:-12deg; }
+  #hush-terminal [data-state="attention"] .eye { top:6px;height:27px;width:18px;border-radius:55%;rotate:0deg; }
+  #hush-terminal [data-state="attention"] .eye::after { content:'';position:absolute;top:4px;left:4px;width:5px;height:6px;border-radius:50%;background:#f1f4d4; }
+  #hush-terminal [data-state="landed"] .eye { top:10px;height:14px;box-sizing:border-box;background:none;border:4px solid #142820;border-bottom:0;border-radius:18px 18px 0 0;rotate:0deg; }
+  #hush-terminal [data-state="quiet"] .eye { top:19px;height:4px;rotate:0deg; }
+  #hush-terminal .blush { display:none;position:absolute;top:27px;width:14px;height:6px;border-radius:50%;background:#b79b70; }
+  #hush-terminal .blush.left { left:10px; } #hush-terminal .blush.right { right:10px; }
+  #hush-terminal [data-state="landed"] .blush { display:block; }
+  #hush-terminal .mask { position:absolute;top:88px;left:11px;right:11px;height:32px;border-top:2px solid #7e9c71;border-radius:45% 42% 38% 42%;background:#294437;box-shadow:inset -4px -4px #1d362b; }
+  #hush-terminal .stitch { position:absolute;right:23px;top:12px;width:13px;height:3px;border-radius:2px;background:var(--stitch);rotate:-17deg;box-shadow:0 0 5px #ffc47777; }
+  #hush-terminal .scarf-tail { position:absolute;left:3px;top:102px;width:67px;height:19px;border:1px solid var(--shadow);border-radius:78% 9% 60% 6%;background:#345947;rotate:-18deg; }
+  #hush-terminal .body { position:absolute;left:53px;top:124px;width:104px;height:87px;border-radius:43% 45% 18% 18%;border:2px solid var(--shadow);overflow:hidden;background:#365447;box-shadow:inset 3px 0 #78987a; }
+  #hush-terminal .strap { position:absolute;left:18px;top:6px;width:8px;height:74px;rotate:-31deg;background:#b59f70; }
+  #hush-terminal .satchel { position:absolute;bottom:3px;right:10px;width:50px;height:36px;border:2px solid #473e2d;border-radius:5px 5px 8px 8px;background:#868260;z-index:2; }
+  #hush-terminal .satchel::after { content:'';position:absolute;inset:0 0 auto;height:15px;border-radius:1px 1px 6px 6px;border-bottom:1px solid #4e4b36;background:#b29c6d; }
+  #hush-terminal .note {
+    position:absolute;z-index:3;right:2px;top:100px;width:51px;height:39px;display:grid;place-items:center;
+    border:2px solid #a69f70;border-radius:3px;background:#e4d2a0;color:#2e3626;font-size:24px;line-height:1;font-weight:bold;
+    box-shadow:2px 3px #17221a;rotate:9deg;opacity:0;transform:translateY(53px) scale(.75);transition:transform 320ms ease,opacity 180ms ease;
+  }
+  #hush-terminal .note::after { content:'';position:absolute;right:0;top:0;width:10px;height:8px;background:linear-gradient(45deg,#c1ae79 50%,#f2e5ba 50%); }
+  #hush-terminal .hand { position:absolute;z-index:4;right:34px;top:130px;width:19px;height:16px;border:2px solid #14261b;border-radius:45%;background:#57715b;opacity:0;transition:opacity 180ms ease,transform 320ms ease; }
+  #hush-terminal [data-state="attention"] .note,#hush-terminal [data-state="attention"] .hand { opacity:1;transform:translateY(0); }
+  #hush-terminal [data-state="landed"] .note { opacity:1;transform:translate(-42px,51px) rotate(-22deg) scale(.52); }
+  #hush-terminal [data-state="landed"] .note span { visibility:hidden; }
+  #hush-terminal [data-state="landed"] .hand { opacity:1;transform:translate(-28px,42px); }
+
+  #hush-terminal [data-state="working"] .ninja { animation:hush-idle-peek 6.8s ease-in-out -1.7s infinite; }
+  #hush-terminal [data-state="working"] .eye { animation:hush-idle-blink 5.3s ease-in-out -1.5s infinite; }
+  #hush-terminal [data-state="attention"] .hood { animation:hush-idle-nod 6.6s ease-in-out -1.9s infinite; }
+  #hush-terminal [data-state="attention"] .eye { animation:hush-idle-blink 7.4s ease-in-out -1.7s infinite; }
+  #hush-terminal [data-state="attention"] .note { animation:hush-idle-note 6.6s ease-in-out -1.9s infinite; }
+  #hush-terminal [data-state="landed"] .ninja { animation:hush-idle-bounce 8.2s ease-in-out -2.3s infinite; }
+  #hush-terminal [data-state="quiet"] .ninja { animation:hush-idle-breathe 7.7s ease-in-out -1.2s infinite; }
+  @keyframes hush-idle-peek {
+    0%,45%,58%,100% { translate:0 0; }
+    51% { translate:0 -5px; }
+  }
+  @keyframes hush-idle-blink {
+    0%,53%,59%,100% { scale:1 1; }
+    56% { scale:1 .14; }
+  }
+  @keyframes hush-idle-nod {
+    0%,52%,65%,100% { translate:0 0; }
+    58% { translate:0 3px; }
+  }
+  @keyframes hush-idle-note {
+    0%,52%,67%,100% { rotate:9deg; }
+    57% { rotate:14deg; }
+    62% { rotate:6deg; }
+  }
+  @keyframes hush-idle-bounce {
+    0%,44%,65%,100% { translate:0 0; }
+    51% { translate:0 -6px; }
+    57% { translate:0 -2px; }
+    60% { translate:0 -3px; }
+  }
+  @keyframes hush-idle-breathe {
+    0%,39%,72%,100% { translate:0 0; }
+    54% { translate:0 -3px; }
+  }
+  #hush-terminal .readout { display:grid;align-content:center;padding:clamp(18px,4vw,34px);border-left:1px solid #637f5e45;min-width:0; }
+  #hush-terminal h2 { margin:0 0 8px;color:var(--signal);font:bold clamp(27px,5vw,48px)/1.05 Consolas,monospace;letter-spacing:-.06em;overflow-wrap:anywhere;text-shadow:0 0 15px #a7ebc748; }
+  #hush-terminal p { margin:0; }
+  #hush-terminal .moods { display:flex;flex-wrap:wrap;gap:7px;margin-top:9px; }
+  #hush-terminal button { min-height:37px;padding:5px 10px;border:1px solid light-dark(#737460,#858877);border-radius:4px;background:light-dark(#efeadf,#292e28);color:light-dark(#30362d,#f6eed9);font:inherit; }
+  #hush-terminal button[aria-pressed="true"] { background:light-dark(#d5ead7,#3c5043);box-shadow:inset 0 0 0 1px currentColor; }
+  @media(max-width:480px) { #hush-terminal .tube { grid-template-columns:1fr; } #hush-terminal .readout { border-left:0;border-top:1px solid #637f5e45;min-height:78px; } }
+  @media(pointer:coarse) { #hush-terminal button { min-height:44px; } }
+  @media(prefers-reduced-motion:reduce) {
+    #hush-terminal .tube::before { display:none; }
+    #hush-terminal .tube::after,
+    #hush-terminal .unit[data-state] :is(.ninja,.hood,.eye,.note,.hand) { animation:none;transition:none; }
+  }
+</style>
+<script>
+(() => {
+  const root = document.getElementById('hush-terminal');
+  const unit = root.querySelector('.unit');
+  const title = root.querySelector('h2');
+  const detail = root.querySelector('p');
+  const controls = root.querySelectorAll('[data-pose]');
+  const moods = {
+    working: ['Things are brewing','A few things are in motion.'],
+    attention: ['A little nudge','Something’s waiting for a human.'],
+    landed: ['Something landed','A small win just came in.'],
+    quiet: ['Quiet for now','A little room to breathe.']
+  };
+  for(const control of controls) {
+    control.addEventListener('click', () => {
+      const pose = control.dataset.pose;
+      const [headline,message] = moods[pose];
+      unit.dataset.state = pose;
+      title.textContent = headline;
+      detail.textContent = message;
+      for(const choice of controls) choice.setAttribute('aria-pressed',String(choice === control));
+    });
+  }
+})();
+</script>
