@@ -43,7 +43,7 @@ The live display reloads automatically when `display.html` changes. Press **R** 
 
 The live display uses a fixed 1920 × 1080 canvas. The 1920 × 768 Hush panel has a 5:2 aspect ratio and spans the canvas width. The matte cabinet fills the space above and below it. The browser scales the entire canvas to fit the available viewport. The Signals section shows as many complete Input and Reply entries as fit above the app icons. Activity flashes the bars next to the clock.
 
-On the receiver’s own live display, **Test English** holds the English excerpts on screen. Turn it off to resume the occasional brief reveals. Each displayed signal has text.
+On the receiver’s own live display, the language button in the center of the top bar switches between Glyphy and English. Glyphy mode also briefly reveals English excerpts from time to time. Each displayed signal has text.
 
 The Windows client records omitted signals in `%LOCALAPPDATA%\Smoke Signal\dropped-signals.log`. Each entry records when the signal was omitted, its kind, and the reason.
 
