@@ -1,12 +1,14 @@
 # Smoke Signal
 
-Hush is the on-screen character for a public workstation display. A Raspberry Pi hosts the display and a Windows client publishes coarse activity over the local network. The Pi server uses Python 3.10 or newer and its standard library. The Windows executable bundles its Python and Tkinter runtime.
+Smoke Signal turns a spare monitor into a retro status display for your workstation. It features Hush, an animated ninja character that shows when your coding agents are working, are asking for your input, or have a reply ready. From across the room, you can follow progress at a glance, and your team can get a sense of what you’re working on. It already tracks Codex, browser activity, and PC telemetry, with adapters for adding more apps.
 
 ## Live display demo
 
 ![16:9 recording of the Smoke Signal live display and Hush’s animations](docs/media/smoke-signal-demo.gif)
 
 ## Raspberry Pi
+
+The Pi receiver uses Python 3.10 or newer and its standard library. The Windows client publishes updates to it.
 
 1. Copy this folder to the Pi. From inside it, run:
 
@@ -17,11 +19,48 @@ Hush is the on-screen character for a public workstation display. A Raspberry Pi
 2. The server creates a `hush.token` file on first launch. Copy the token to the Windows client. The default port is 8787. Use the Pi’s actual LAN IP address if its hostname does not resolve from Windows.
 3. On the Pi desktop, open `http://127.0.0.1:8787/` in Chromium and press F11. For a dedicated display, use `chromium --kiosk http://127.0.0.1:8787/` from the Pi’s desktop session.
 
-Run the server on a trusted LAN. HTTP sends the write token without encryption. The screen and its anonymous status endpoint are readable from that LAN. Keep port 8787 off the public internet.
+HTTP sends the write token and updates without encryption. For connections across the LAN, use the HTTPS setup below.
+
+### HTTPS on the LAN
+
+Run Caddy on the same machine as the receiver. Caddy handles HTTPS for LAN clients and forwards updates over local loopback.
+
+1. Point a LAN hostname such as `hush.home.arpa` to the receiver’s LAN IP in local DNS. For a single Windows PC, you can add the mapping to `%SystemRoot%\System32\drivers\etc\hosts` with administrator privileges.
+2. Start the receiver on loopback from the Smoke Signal folder. If you already run it as a service, apply the same bind address in that service.
+
+   ```sh
+   python3 pi_server.py --host 127.0.0.1
+   ```
+
+3. Install Caddy, then add the site below to its Caddyfile (usually `/etc/caddy/Caddyfile` on Raspberry Pi OS). Replace the example hostname with the one you configured. [Caddy installation guide](https://caddyserver.com/docs/install)
+
+   ```caddyfile
+   hush.home.arpa {
+       tls internal
+       reverse_proxy 127.0.0.1:8787
+   }
+   ```
+
+   Validate and reload the installed Caddy service:
+
+   ```sh
+   sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+   sudo systemctl reload caddy
+   ```
+
+4. Copy Caddy’s public root certificate (`root.crt`) to the client over a trusted channel. The standard Linux Caddy service stores it at `/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt`. On Windows, run the following from the folder containing the certificate. Other viewing devices also need to trust that root in their browser or system certificate store. [Caddy certificate setup](https://caddyserver.com/docs/running) · [Windows certutil reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/certutil)
+
+   ```powershell
+   certutil -user -addstore Root .\root.crt
+   ```
+
+5. Allow TCP port 443 on the trusted LAN. Open `https://hush.home.arpa/` in the browser and confirm it loads without a certificate warning. Enter `https://hush.home.arpa` as the Windows client’s receiver URL and use the existing display token.
+
+Keep port 8787 bound to loopback and let Caddy forward the original `Host` header. Smoke Signal uses that header to keep English excerpts and the Windows app strip on its direct loopback view. For those features on the receiver itself, open `http://127.0.0.1:8787/`. [Caddy reverse proxy defaults](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults)
 
 ## Windows
 
-If you cloned the source, use the build command below to create the executable in `dist`.
+The Windows executable bundles Python and Tkinter. If you cloned the source, use the build command below to create it in `dist`.
 
 1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
 2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
