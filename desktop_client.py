@@ -24,6 +24,8 @@ from uuid import uuid4
 from activity_adapters import DEFAULT_PORT, AdapterEvent, AdapterListener
 from adapter_state import AdapterState, SIGNAL_APPS
 from celebrate_skill_installer import CelebrateInstallError, install_celebrate_skill
+from display_profile import validate_profile
+from profile_avatar import encode_avatar
 from windows_apps import WindowsTelemetry, windows_snapshot
 
 
@@ -33,6 +35,7 @@ SESSION_FRESHNESS = 30 * 60
 QUIET_SECONDS = 5 * 60
 SUMMARY_LIMIT = 120
 ADAPTER_TOKEN_LIMIT = 1024
+PROFILE_FILE_LIMIT = 32 * 1024
 INPUT_CONTEXT_WINDOW = 5
 COMMENTARY_PAIR_WINDOW = 2
 TOOL_CALLS = {"function_call", "custom_tool_call", "web_search_call", "image_generation_call"}
@@ -516,6 +519,36 @@ def workspace_root():
     return Path(__file__).absolute().parent
 
 
+def profile_json(profile):
+    return json.dumps(profile, ensure_ascii=False, separators=(",", ":"))
+
+
+def read_profile(path):
+    try:
+        with path.open("rb") as profile_file:
+            data = profile_file.read(PROFILE_FILE_LIMIT + 1)
+    except FileNotFoundError:
+        return None
+    if len(data) > PROFILE_FILE_LIMIT:
+        raise ValueError("Profile file is too large.")
+    return validate_profile(json.loads(data))
+
+
+def save_profile(path, profile):
+    profile = validate_profile(profile)
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                prefix=".profile-", delete=False) as staging:
+            temporary_path = Path(staging.name)
+            staging.write(profile_json(profile) + "\n")
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+    return profile
+
+
 def create_adapter_token_file(path):
     temporary_path = None
     try:
@@ -580,9 +613,14 @@ class Publisher:
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
         self.pending = deque(maxlen=48)
         self.last_state = None
+        self.profile_header = None
+        self.last_profile_header = None
         self.next_attempt = 0
         self.dropped_signals_log = (workspace or workspace_root()) / "dropped-signals.log"
         self.private_tokens = tuple(secret for secret in (token, adapter_token) if secret)
+
+    def set_profile(self, profile):
+        self.profile_header = urlsafe_b64encode(profile_json(profile).encode("utf-8")).decode("ascii")
 
     def pulse(self, kind, summary=None, app=None):
         summary = clean_signal_text(summary)
@@ -614,7 +652,7 @@ class Publisher:
     def send(self, state, now, telemetry=None):
         if now < self.next_attempt:
             return None
-        if not self.pending and state == self.last_state:
+        if not self.pending and state == self.last_state and self.profile_header == self.last_profile_header:
             return None
 
         batch = list(self.pending)[:16]
@@ -627,6 +665,8 @@ class Publisher:
         apps = {signal_id: app for signal_id, _, _, app in batch if app}
         effects = {signal_id: kind for signal_id, kind, _, _ in batch if kind == "celebrate"}
         headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        if self.profile_header is not None:
+            headers["X-Display-Profile"] = self.profile_header
         if telemetry:
             headers["X-Client-Telemetry"] = json.dumps(telemetry, separators=(",", ":"))
         if summaries:
@@ -653,6 +693,7 @@ class Publisher:
         for _ in batch:
             self.pending.popleft()
         self.last_state = state
+        self.last_profile_header = self.profile_header
         return "Connected"
 
 
@@ -685,6 +726,8 @@ def monitor(endpoint, token, folder, stop, commands, updates, adapter_token=None
                     action, value = commands.get_nowait()
                     if action == "state":
                         override = value
+                    elif action == "profile":
+                        publisher.set_profile(value)
                     else:
                         publisher.pulse(value, MANUAL_SIGNALS[value])
             except Empty:
@@ -738,24 +781,34 @@ def parse_options(argv=None):
 
 def main():
     import tkinter as tk
-    from tkinter import messagebox, ttk
+    from tkinter import filedialog, messagebox, ttk
 
     args = parse_options()
     workspace = workspace_root()
     adapter_token, adapter_warning = prepare_adapter(args, workspace)
     disconnected_status = f"Disconnected · {adapter_warning}" if adapter_warning else "Disconnected"
+    profile_path = workspace / "profile.json"
+    profile_warning = None
+    try:
+        saved_profile = read_profile(profile_path)
+    except (OSError, ValueError):
+        saved_profile = None
+        profile_warning = "Could not load the saved profile."
+    draft_avatar = saved_profile["avatar"] if saved_profile is not None else None
 
     root = tk.Tk()
     root.title("Smoke Signal · Hush Desktop")
     if os.name == "nt":
         root.iconbitmap(default=str(Path(__file__).with_name("assets") / "smoke-signal.ico"))
-    root.minsize(480, 345)
+    root.minsize(480, 450)
     frame = ttk.Frame(root, padding=16)
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(1, weight=1)
 
     address = tk.StringVar(value="http://localhost:8787")
     token = tk.StringVar()
+    username = tk.StringVar(value=saved_profile["username"] if saved_profile is not None else "")
+    profile_status = tk.StringVar(value=profile_warning or ("Avatar saved" if draft_avatar else "No avatar"))
     mode = tk.StringVar(value="Follow Codex")
     status = tk.StringVar(value=disconnected_status)
     state_text = tk.StringVar(value="—")
@@ -770,20 +823,27 @@ def main():
         field.grid(row=row, column=1, sticky="ew", padx=(12, 0), pady=4)
         fields.append(field)
 
-    ttk.Label(frame, text="Public state").grid(row=3, column=0, sticky="w", pady=4)
+    ttk.Label(frame, text="Public username").grid(row=3, column=0, sticky="w", pady=4)
+    ttk.Entry(frame, textvariable=username).grid(row=3, column=1, sticky="ew", padx=(12, 0), pady=4)
+    ttk.Label(frame, text="Public avatar").grid(row=4, column=0, sticky="w", pady=4)
+    profile_buttons = ttk.Frame(frame)
+    profile_buttons.grid(row=4, column=1, sticky="w", padx=(12, 0), pady=4)
+    ttk.Label(frame, textvariable=profile_status).grid(row=5, column=1, sticky="w", padx=(12, 0))
+
+    ttk.Label(frame, text="Public state").grid(row=6, column=0, sticky="w", pady=4)
     mode_box = ttk.Combobox(frame, textvariable=mode, values=list(DISPLAY_STATES), state="readonly")
-    mode_box.grid(row=3, column=1, sticky="ew", padx=(12, 0), pady=4)
-    ttk.Label(frame, textvariable=state_text).grid(row=4, column=1, sticky="w", padx=(12, 0))
-    ttk.Label(frame, text="Active app (local)").grid(row=6, column=0, sticky="w", pady=4)
-    ttk.Label(frame, textvariable=active_text).grid(row=6, column=1, sticky="w", padx=(12, 0))
-    ttk.Label(frame, text="Open apps (local)").grid(row=7, column=0, sticky="nw", pady=4)
+    mode_box.grid(row=6, column=1, sticky="ew", padx=(12, 0), pady=4)
+    ttk.Label(frame, textvariable=state_text).grid(row=7, column=1, sticky="w", padx=(12, 0))
+    ttk.Label(frame, text="Active app (local)").grid(row=9, column=0, sticky="w", pady=4)
+    ttk.Label(frame, textvariable=active_text).grid(row=9, column=1, sticky="w", padx=(12, 0))
+    ttk.Label(frame, text="Open apps (local)").grid(row=10, column=0, sticky="nw", pady=4)
     app_list = tk.Listbox(frame, height=5, exportselection=False)
-    app_list.grid(row=7, column=1, sticky="nsew", padx=(12, 0), pady=4)
-    frame.rowconfigure(7, weight=1)
-    ttk.Label(frame, textvariable=status, wraplength=450).grid(row=8, columnspan=2, sticky="w", pady=(8, 0))
+    app_list.grid(row=10, column=1, sticky="nsew", padx=(12, 0), pady=4)
+    frame.rowconfigure(10, weight=1)
+    ttk.Label(frame, textvariable=status, wraplength=450).grid(row=11, columnspan=2, sticky="w", pady=(8, 0))
 
     buttons = ttk.Frame(frame)
-    buttons.grid(row=5, column=1, sticky="w", padx=(12, 0), pady=4)
+    buttons.grid(row=8, column=1, sticky="w", padx=(12, 0), pady=4)
     commands, updates = SimpleQueue(), SimpleQueue()
     worker = stop = None
     listed_apps = ()
@@ -804,6 +864,8 @@ def main():
             return
         commands, updates = SimpleQueue(), SimpleQueue()
         commands.put(("state", DISPLAY_STATES[mode.get()]))
+        if saved_profile is not None:
+            commands.put(("profile", saved_profile))
         stop = Event()
         worker = Thread(
             target=monitor,
@@ -836,6 +898,50 @@ def main():
             "updated": "Updated the installed Celebrate skill’s adapter settings.",
         }[result]
         messagebox.showinfo("Celebrate skill", message, parent=root)
+
+    def choose_avatar():
+        nonlocal draft_avatar
+        selected = filedialog.askopenfilename(
+            parent=root, title="Choose a public avatar",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.gif"), ("All files", "*")],
+        )
+        if not selected:
+            return
+        try:
+            draft_avatar = encode_avatar(Path(selected))
+        except ValueError as error:
+            messagebox.showerror("Public avatar", str(error), parent=root)
+            return
+        remove_avatar_button.config(state="normal")
+        profile_status.set("Avatar selected. Save profile to apply.")
+
+    def remove_avatar():
+        nonlocal draft_avatar
+        draft_avatar = None
+        remove_avatar_button.config(state="disabled")
+        profile_status.set("Avatar removed. Save profile to apply.")
+
+    def apply_profile():
+        nonlocal saved_profile
+        try:
+            saved_profile = save_profile(profile_path, {"username": username.get(), "avatar": draft_avatar})
+        except ValueError as error:
+            messagebox.showerror("Public profile", str(error), parent=root)
+            return
+        except OSError:
+            messagebox.showerror("Public profile", "Could not save the profile in the Smoke Signal folder.",
+                                 parent=root)
+            return
+        username.set(saved_profile["username"])
+        profile_status.set("Profile saved with avatar" if draft_avatar else "Profile saved")
+        if worker and worker.is_alive():
+            commands.put(("profile", saved_profile))
+
+    ttk.Button(profile_buttons, text="Choose avatar…", command=choose_avatar).pack(side="left", padx=(0, 4))
+    remove_avatar_button = ttk.Button(profile_buttons, text="Remove", command=remove_avatar)
+    remove_avatar_button.pack(side="left", padx=(0, 4))
+    remove_avatar_button.config(state="normal" if draft_avatar else "disabled")
+    ttk.Button(profile_buttons, text="Save profile", command=apply_profile).pack(side="left")
 
     connection_buttons = ttk.Frame(frame)
     connection_buttons.grid(row=2, column=1, sticky="w", padx=(12, 0), pady=(4, 9))

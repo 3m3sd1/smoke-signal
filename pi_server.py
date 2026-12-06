@@ -17,6 +17,7 @@ import secrets
 from threading import Lock
 from time import monotonic
 
+from display_profile import EMPTY_PROFILE, PROFILE_HEADER_LIMIT, validate_profile
 from windows_apps import app_icon, windows_snapshot
 
 
@@ -104,6 +105,27 @@ def read_client_telemetry(headers):
     return readings or None
 
 
+def unique_json_fields(pairs):
+    fields = dict(pairs)
+    if len(pairs) != len(fields):
+        raise ValueError("Duplicate display profile field.")
+    return fields
+
+
+def read_display_profile(headers):
+    values = headers.get_all("X-Display-Profile", [])
+    if len(values) != 1:
+        return None
+    encoded = values[0]
+    if len(encoded) > PROFILE_HEADER_LIMIT or not re.fullmatch(r"[A-Za-z0-9_-]+={0,2}", encoded):
+        return None
+    try:
+        content = b64decode(encoded, altchars=b"-_", validate=True).decode("utf-8")
+        return validate_profile(json.loads(content, object_pairs_hook=unique_json_fields))
+    except (ValueError, RecursionError):
+        return None
+
+
 class DisplayState:
     def __init__(self):
         self.lock = Lock()
@@ -111,6 +133,7 @@ class DisplayState:
         self.deadline = 0
         self.telemetry = None
         self.telemetry_deadline = 0
+        self.profile = None
         self.signals = deque(maxlen=12)
         self.signal_log = deque(maxlen=12)
         self.seen = deque(maxlen=512)
@@ -122,6 +145,7 @@ class DisplayState:
             now = monotonic()
             state = self.state if now < self.deadline else "quiet"
             telemetry = self.telemetry if now < self.telemetry_deadline else None
+            profile = self.profile.copy() if self.profile else None
             signals = list(self.signals)
             signal_log = list(self.signal_log)
 
@@ -144,9 +168,10 @@ class DisplayState:
             "signals": format_signals(signals),
             "signal_log": format_signals(signal_log),
             **({"telemetry": telemetry} if telemetry else {}),
+            **({"profile": profile} if profile else {}),
         }
 
-    def update(self, payload, summaries=None, telemetry=None, *, apps=None, effects=None):
+    def update(self, payload, summaries=None, telemetry=None, *, apps=None, effects=None, profile=None):
         if (
             not isinstance(payload, dict)
             or set(payload) != {"state", "signals"}
@@ -177,6 +202,8 @@ class DisplayState:
             if telemetry:
                 self.telemetry = telemetry
                 self.telemetry_deadline = now + TELEMETRY_MAX_AGE_SECONDS
+            if profile is not None:
+                self.profile = None if profile == EMPTY_PROFILE else profile
             for signal in payload["signals"]:
                 signal_id = signal["id"]
                 summary = summaries.get(signal_id)
@@ -290,6 +317,7 @@ def handler_for(token, display_path):
                     read_client_telemetry(self.headers),
                     apps=read_signal_markers(self.headers, "X-Signal-Apps"),
                     effects=read_signal_markers(self.headers, "X-Signal-Effects"),
+                    profile=read_display_profile(self.headers),
                 )
             except (ValueError, TimeoutError, RecursionError):
                 self.reply({"error": "Invalid update"}, 400)

@@ -2,6 +2,10 @@
 
 Hush is the on-screen character for a public workstation display. A Raspberry Pi hosts the display and a Windows client publishes coarse activity over the local network. The Pi server uses Python 3.10 or newer and its standard library. The Windows executable bundles its Python and Tkinter runtime.
 
+## Live display demo
+
+![16:9 recording of the Smoke Signal live display and Hush’s animations](docs/media/smoke-signal-demo.gif)
+
 ## Raspberry Pi
 
 1. Copy this folder to the Pi. From inside it, run:
@@ -22,6 +26,8 @@ If you cloned the source, use the build command below to create the executable i
 1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
 2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
 3. Leave the app running. **Follow Codex** is the default. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Hush’s dance in the current pose.
+
+Use the profile controls to set a username and choose an optional PNG, JPEG, WebP, or GIF avatar or logo. Click **Save profile** to show the card beside the cabinet emblem. The Windows client saves the profile in a Git-ignored `profile.json` in the workspace and publishes a small image copy with the username.
 
 The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\.codex\sessions`. For a different log directory, run `& ".\dist\Smoke Signal.exe" --sessions "C:\path\to\sessions"` in PowerShell. The monitor follows appended records in Codex Desktop logs and compatible Codex CLI logs. At startup it uses record timestamps and searches backward in bounded batches for the latest turn boundary. This recovers active turns without replaying old signals.
 
@@ -47,7 +53,7 @@ On the receiver’s own live display, the language button in the center of the t
 
 The Windows client records omitted signals in `dropped-signals.log` in the workspace. Each entry records when the signal was omitted, its kind, and the reason.
 
-To rebuild the executable on Windows, install `pyinstaller==6.22.3` in a Python environment with Tkinter and run `./tools/build-desktop.ps1 -Python <path-to-python.exe>` in PowerShell. The script builds in staging, keeps the installed executable if the source changes during packaging, and skips packaging when the client inputs and verified executable match its last build.
+To rebuild the executable on Windows, install `pyinstaller==6.22.3` and `Pillow==13.0.0` in a Python environment with Tkinter and run `./tools/build-desktop.ps1 -Python <path-to-python.exe>` in PowerShell. The script builds in staging, keeps the installed executable if the source changes during packaging, and skips packaging when the client inputs and verified executable match its last build.
 
 ## App adapters
 
@@ -97,6 +103,7 @@ The extension sends hostnames directly to the local Windows client. Full URLs, p
 - The optional `X-Signal-Apps` header carries a JSON object mapping signal IDs to built-in icon keys (`codex`, `edge`, `chrome`, or `chromium`). The receiver returns recognized keys as `app` on the corresponding signals.
 - The optional `X-Signal-Effects` header maps an Activity signal ID to `celebrate` for the one-shot dance. The receiver reports it in `signals` as kind `celebrate`.
 - The optional `X-Client-Telemetry` header carries a JSON object with integer `cpu` and `memory` percentages from the Windows client. The public state includes fresh readings as `telemetry`. The receiver expires readings after 30 seconds without a sample.
+- The optional `X-Display-Profile` header carries a URL-safe base64 JSON object with a `username` string and an `avatar` field. The avatar is a base64 PNG or null. The receiver exposes the configured card in `profile`. An empty username and null avatar clear the card.
 
 ```json
 {

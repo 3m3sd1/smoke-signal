@@ -5,10 +5,11 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $inputs = 'desktop_client.py', 'windows_apps.py', 'activity_adapters.py', 'adapter_state.py',
+    'display_profile.py', 'profile_avatar.py',
     'celebrate_skill_installer.py', 'skills\celebrate\SKILL.md', 'skills\celebrate\scripts\send-celebrate.ps1',
     'assets\smoke-signal.ico', 'tools\build-desktop.ps1'
-$toolchain = & $Python -c 'import platform, sys, PyInstaller; print(sys.executable, sys.version, platform.machine(), PyInstaller.__version__)'
-if ($LASTEXITCODE -ne 0) { throw 'Python with PyInstaller is required to build Smoke Signal.' }
+$toolchain = & $Python -c 'import platform, sys, PIL, PyInstaller; print(sys.executable, sys.version, platform.machine(), PyInstaller.__version__, PIL.__version__)'
+if ($LASTEXITCODE -ne 0) { throw 'Python with Pillow and PyInstaller is required to build Smoke Signal.' }
 
 function Get-BuildFingerprint([string]$Root) {
     $hashes = foreach ($inputPath in $inputs) {
