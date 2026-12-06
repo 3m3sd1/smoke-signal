@@ -48,7 +48,7 @@
         <div class="fly-flecks" data-prop="fly"><i></i><i></i></div>
       </div>
       <div class="readout">
-        <div class="readout-heading" aria-live="polite"><h2>On a mission</h2><p>Hush is following a lead.</p></div>
+        <div class="readout-heading" aria-live="polite"><h2>On a mission</h2><p>Following a lead.</p></div>
         <section class="signal-log" aria-label="Recent public signals">
           <h3>Signals</h3>
           <ul data-signals></ul>
@@ -1013,10 +1013,10 @@
   });
 
   const moods = {
-    working: ['On a mission','Hush is following a lead.'],
-    attention: ['Calling reinforcements','Hush needs a hand to keep going.'],
-    landed: ['Quest complete','A reply is ready.'],
-    quiet: ['Taking a break','Hush is catching a breath.']
+    working: ['On a mission','Following a lead.'],
+    attention: ['Calling reinforcements','please give me a hand'],
+    landed: ['Quest complete',"Let's check the bounty"],
+    quiet: ['Taking a break','Relaxxxxxx']
   };
   function setPose(pose) {
     if (!Object.hasOwn(moods,pose) || unit.dataset.state === pose) return;
