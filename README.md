@@ -12,13 +12,19 @@ The Pi receiver uses Python 3.10 or newer and its standard library. The Windows 
 
 ### Unattended Pi 4 setup
 
-Start with Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie), a network connection, and a Pi user with sudo access. Copy [`tools/setup-pi.sh`](tools/setup-pi.sh) to the Pi, or run the copy that comes with the project.
+Start with Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie), a network connection, and a Pi user with sudo access. Open a terminal on the Pi or connect over SSH as the user you want to auto-login to the kiosk. Run this command from your home directory to download and run the installer:
+
+```sh
+installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/3m3sd1/smoke-signal/f9585a57699c82ecec70e704545f4d0d300e8a90/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --reboot
+```
+
+If you already have Smoke Signal checked out on the Pi, you can run [the installer](tools/setup-pi.sh) from the project folder:
 
 ```sh
 sudo bash tools/setup-pi.sh --reboot
 ```
 
-If you copied the script by itself, substitute its path in the command. The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services, enables desktop auto-login, disables Raspberry Pi OS screen blanking, and sets up Chromium to open the live view at boot. It selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later, or add a hostname such as `display.home.arpa` to use in place of `hush.home.arpa`.
+The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services, enables desktop auto-login, disables Raspberry Pi OS screen blanking, and sets up Chromium to open the live view at boot. It selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later, or add a hostname such as `display.home.arpa` to use in place of `hush.home.arpa`.
 
 On the Windows PC, map the chosen hostname to the Pi’s LAN IP and copy `hush-root.crt` from the Pi’s Smoke Signal folder. Run `certutil -user -addstore Root .\hush-root.crt`, then open `https://hush.home.arpa/` (or your chosen hostname) and check that it loads without a certificate warning. In Smoke Signal, use that HTTPS address as the receiver URL and the token from the Pi’s `hush.token` file as the display token.
 
