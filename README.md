@@ -15,16 +15,16 @@ The Pi receiver uses Python 3.10 or newer and its standard library. The Windows 
 Start with Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie), a network connection, and a Pi user with sudo access. Open a terminal on the Pi or connect over SSH as the user you want to auto-login to the kiosk. Run this command from your home directory to download and run the installer:
 
 ```sh
-installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/3m3sd1/smoke-signal/f016d50cb1e1027d82a54c5e09fbfd04eaaa574c/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --reboot
+installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/3m3sd1/smoke-signal/088748f41907cee9aad6fc962f772906cf607931/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --reboot
 ```
 
-If you already have Smoke Signal checked out on the Pi, you can run [the installer](tools/setup-pi.sh) from the project folder:
+If you already have Smoke Signal checked out on the Pi, update the checkout first so the receiver serves the latest display. Run this from the project folder:
 
 ```sh
-sudo bash tools/setup-pi.sh --reboot
+git pull --ff-only && sudo bash tools/setup-pi.sh --reboot
 ```
 
-The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services, enables desktop auto-login, disables Raspberry Pi OS screen blanking, and sets up Chromium to open the live view at boot. The kiosk uses a dedicated Chromium profile without a keyring prompt and hides the pointer after five seconds of inactivity. Move the mouse to bring the pointer back. The installer selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later, or add a hostname such as `display.home.arpa` to use in place of `hush.home.arpa`.
+The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services and enables automatic login to the kiosk session. The session shows a black background while Chromium starts. Press **Alt+F4** to return to the login screen, where you can select the normal desktop. The kiosk uses a dedicated Chromium profile without a keyring prompt and hides the pointer after five seconds of inactivity. Move the mouse to bring it back. The installer selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later, or pass your chosen hostname before `--reboot` to keep using it.
 
 #### Get the display token and root certificate
 
