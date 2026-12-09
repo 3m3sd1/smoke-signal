@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$inputs = 'desktop_client.py', 'windows_apps.py', 'activity_adapters.py', 'adapter_state.py',
+$inputs = 'desktop_client.py', 'windows_apps.py', 'windows_tray.py', 'activity_adapters.py', 'adapter_state.py',
     'display_profile.py', 'profile_avatar.py',
     'celebrate_skill_installer.py', 'skills\celebrate\SKILL.md', 'skills\celebrate\scripts\send-celebrate.ps1',
     'assets\smoke-signal.ico', 'tools\build-desktop.ps1'

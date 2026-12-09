@@ -28,6 +28,7 @@ from celebrate_skill_installer import CelebrateInstallError, install_celebrate_s
 from display_profile import validate_profile
 from profile_avatar import encode_avatar
 from windows_apps import WindowsTelemetry, app_icon, windows_snapshot
+from windows_tray import WindowsTray
 
 
 MAX_RECORD = 512 * 1024
@@ -927,8 +928,9 @@ def main():
 
     root = tk.Tk()
     root.title("Smoke Signal · Hush Desktop")
+    icon_path = Path(__file__).with_name("assets") / "smoke-signal.ico"
     if os.name == "nt":
-        root.iconbitmap(default=str(Path(__file__).with_name("assets") / "smoke-signal.ico"))
+        root.iconbitmap(default=str(icon_path))
     root.minsize(480, 450)
     frame = ttk.Frame(root, padding=16)
     frame.pack(fill="both", expand=True)
@@ -1144,17 +1146,44 @@ def main():
             worker = None
         root.after(250, refresh)
 
-    def close():
+    tray = None
+
+    def exit_app():
         warning = remember_connection()
         if stop:
             stop.set()
+        if tray:
+            tray.close()
         if warning:
+            if root.state() == "withdrawn":
+                root.deiconify()
             messagebox.showwarning("Hush Desktop", warning, parent=root)
         root.destroy()
 
-    root.protocol("WM_DELETE_WINDOW", close)
+    def close_to_tray():
+        remember_connection()
+        def explain_tray():
+            messagebox.showinfo("Smoke Signal", "Smoke Signal will keep running in the tray. Use Exit to quit.",
+                                parent=root)
+
+        if tray is None or not tray.hide(before_hide=explain_tray):
+            messagebox.showinfo("Smoke Signal", "Smoke Signal will keep running in the taskbar. Use Exit to quit.",
+                                parent=root)
+            root.iconify()
+
+    ttk.Button(connection_buttons, text="Exit", command=exit_app).pack(side="left", padx=(8, 0))
+    root.protocol("WM_DELETE_WINDOW", close_to_tray)
+    if os.name == "nt":
+        try:
+            tray = WindowsTray(root, icon_path, exit_app)
+        except (AttributeError, OSError, tk.TclError):
+            pass  # Keep ordinary taskbar minimization if the tray is unavailable.
     refresh()
-    root.mainloop()
+    try:
+        root.mainloop()
+    finally:
+        if tray:
+            tray.close()
 
 
 if __name__ == "__main__":
