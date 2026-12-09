@@ -15,7 +15,7 @@ The Pi receiver uses Python 3.10 or newer and its standard library. The Windows 
 Start with Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie), a network connection, and a Pi user with sudo access. Open a terminal on the Pi or connect over SSH as the user you want to auto-login to the kiosk. Run this command from your home directory to download and run the installer:
 
 ```sh
-installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/3m3sd1/smoke-signal/f9585a57699c82ecec70e704545f4d0d300e8a90/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --reboot
+installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/3m3sd1/smoke-signal/fef9b6a68d93b0fabb28d76e6e3449a67b3d6040/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --reboot
 ```
 
 If you already have Smoke Signal checked out on the Pi, you can run [the installer](tools/setup-pi.sh) from the project folder:
