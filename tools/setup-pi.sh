@@ -58,7 +58,7 @@ printf 'Installing Smoke Signal dependencies\n'
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 apt-get -o APT::Update::Error-Mode=any update
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install \
-    ca-certificates caddy chromium curl git iproute2 python3 wlr-randr
+    ca-certificates caddy chromium curl git iproute2 python3 swayidle wlr-randr wtype
 
 stage='locating the project checkout'
 as_desktop() {
@@ -262,31 +262,99 @@ until curl -q --noproxy '*' --silent --fail --max-time 3 --output /dev/null "$ur
 done
 profile=${XDG_STATE_HOME:-"$HOME/.local/state"}/smoke-signal/chromium
 mkdir -p -- "$profile"
-exec chromium --ozone-platform=wayland --kiosk --noerrdialogs --no-first-run \
+# Only apply the cursor timeout. labwc restores the cursor on pointer input.
+swayidle -C /dev/null timeout 5 'wtype -P F24 -p F24' &
+# The dedicated kiosk profile starts unattended without a desktop keyring.
+exec chromium --ozone-platform=wayland --kiosk --noerrdialogs --no-first-run --password-store=basic \
     --user-data-dir="$profile" "$url/"
 KIOSK
 sh -n "$scratch/smoke-signal-kiosk"
 install -m 0755 -- "$scratch/smoke-signal-kiosk" /usr/local/bin/smoke-signal-kiosk
 
 as_desktop python3 - "$desktop_home" <<'PY'
-import os
 import re
 import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from xml.dom import minidom
+from xml.parsers.expat import ExpatError
 
-autostart = Path(sys.argv[1], ".config/labwc/autostart")
-autostart.parent.mkdir(parents=True, exist_ok=True)
-if autostart.is_symlink():
-    sys.exit("Expected a regular labwc autostart file in the desktop user's configuration.")
-launch = b"/usr/local/bin/smoke-signal-kiosk &"
+
+def read_config(path, default, default_mode):
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        sys.exit(f"Expected a regular labwc configuration file at {path}.")
+    try:
+        return path.read_bytes(), stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        return default, default_mode
+
+
+def replace_config(path, content, mode, *, shell=False):
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
+        staged.write(content)
+        candidate = Path(staged.name)
+    try:
+        if shell:
+            subprocess.run(["/bin/sh", "-n", candidate], check=True)
+        candidate.chmod(mode)
+        candidate.replace(path)
+    finally:
+        candidate.unlink(missing_ok=True)
+
+
+def children(parent, name):
+    return [node for node in parent.childNodes
+            if node.nodeType == node.ELEMENT_NODE and node.localName == name]
+
+
+def append_setting(parent, tag, depth, **attributes):
+    document = parent.ownerDocument
+    if parent.prefix:
+        tag = f"{parent.prefix}:{tag}"
+    setting = document.createElementNS(parent.namespaceURI, tag)
+    for key, value in attributes.items():
+        setting.setAttribute(key, value)
+    closing_indent = parent.lastChild
+    if (closing_indent is None or closing_indent.nodeType != closing_indent.TEXT_NODE
+            or closing_indent.data.strip()):
+        closing_indent = document.createTextNode("\n" + "  " * (depth - 1))
+        parent.appendChild(closing_indent)
+    parent.insertBefore(document.createTextNode("\n" + "  " * depth), closing_indent)
+    return parent.insertBefore(setting, closing_indent)
+
+
+config = Path(sys.argv[1], ".config/labwc")
+config.mkdir(parents=True, exist_ok=True)
+rc = config / "rc.xml"
+# Raspberry Pi's labwc-pi starts labwc with -m, which merges the system configuration.
+old, mode = read_config(rc, b"<labwc_config />", 0o644)
 try:
-    old = autostart.read_bytes()
-    mode = stat.S_IMODE(autostart.stat().st_mode) | stat.S_IXUSR
-except FileNotFoundError:
-    old, mode = b"", 0o755
+    document = minidom.parseString(old)
+except ExpatError as error:
+    sys.exit(f"Could not parse {rc}: {error}")
+root = document.documentElement
+if root.localName not in {"labwc_config", "openbox_config"}:
+    sys.exit(f"Expected a labwc_config or openbox_config root in {rc}.")
+
+keyboards = children(root, "keyboard")
+bindings = [binding for keyboard in keyboards for binding in children(keyboard, "keybind")
+            if binding.getAttribute("key").strip().casefold() == "f24"]
+if bindings:
+    if len(bindings) != 1 or [action.getAttribute("name").casefold()
+                              for action in children(bindings[0], "action")] != ["hidecursor"]:
+        sys.exit(f"F24 is already bound in {rc}. It is used for the Smoke Signal cursor timeout.")
+else:
+    keyboard = keyboards[-1] if keyboards else append_setting(root, "keyboard", 1)
+    binding = append_setting(keyboard, "keybind", 2, key="F24")
+    append_setting(binding, "action", 3, name="HideCursor")
+    updated = document.toxml(encoding="UTF-8").replace(b"?>", b"?>\n", 1) + b"\n"
+    replace_config(rc, updated, mode)
+
+autostart = config / "autostart"
+launch = b"/usr/local/bin/smoke-signal-kiosk &"
+old, mode = read_config(autostart, b"", 0o755)
 
 # Remove Raspberry Pi's desktop blanking command and a previous managed launch.
 lines = [line for line in old.splitlines(keepends=True)
@@ -297,17 +365,8 @@ if index and not lines[0].endswith(b"\n"):
     lines[0] += b"\n"
 lines.insert(index, launch + b"\n")
 content = b"".join(lines)
-if old == content and autostart.stat().st_mode & stat.S_IXUSR:
-    sys.exit(0)
-with tempfile.NamedTemporaryFile(dir=autostart.parent, delete=False) as staged:
-    staged.write(content)
-    candidate = Path(staged.name)
-try:
-    subprocess.run(["/bin/sh", "-n", candidate], check=True)
-    candidate.chmod(mode)
-    candidate.replace(autostart)
-finally:
-    candidate.unlink(missing_ok=True)
+if old != content or not mode & stat.S_IXUSR:
+    replace_config(autostart, content, mode | stat.S_IXUSR, shell=True)
 PY
 
 raspi-config nonint do_wayland W2
