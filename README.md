@@ -15,16 +15,12 @@ The Pi receiver uses Python 3.10 or newer and its standard library. The Windows 
 Start with Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie), a network connection, and a Pi user with sudo access. Open a terminal on the Pi or connect over SSH as the user you want to auto-login to the kiosk. Run this command from your home directory to download and run the installer:
 
 ```sh
-installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/3m3sd1/smoke-signal/088748f41907cee9aad6fc962f772906cf607931/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --reboot
+installer=$(mktemp) && curl -fsSL -H 'Cache-Control: no-cache' https://raw.githubusercontent.com/3m3sd1/smoke-signal/main/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --latest --reboot
 ```
 
-If you already have Smoke Signal checked out on the Pi, update the checkout first so the receiver serves the latest display. Run this from the project folder:
+Use the same command for updates. It fetches the latest receiver and display from GitHub into a managed release directory inside the Smoke Signal folder, leaving any local edits in place. It reuses your display token and configured HTTPS hostname. To rename the receiver, pass the new hostname before `--reboot`.
 
-```sh
-git pull --ff-only && sudo bash tools/setup-pi.sh --reboot
-```
-
-The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services and enables automatic login to the kiosk session. The session shows a black background while Chromium starts. Press **Alt+F4** to return to the login screen, where you can select the normal desktop. The kiosk uses a dedicated Chromium profile without a keyring prompt and hides the pointer after five seconds of inactivity. Move the mouse to bring it back. The installer selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later, or pass your chosen hostname before `--reboot` to keep using it.
+The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services and enables automatic login to the kiosk session. The session shows a black background while Chromium starts. Press **Alt+F4** to return to the login screen, where you can select the normal desktop. The kiosk uses a dedicated Chromium profile without a keyring prompt and hides the pointer after five seconds of inactivity. Move the mouse to bring it back. The installer selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later.
 
 #### Get the display token and root certificate
 

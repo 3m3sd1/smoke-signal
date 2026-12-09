@@ -7,24 +7,31 @@ fail() {
 }
 
 usage() {
-    printf 'Usage: sudo bash %s [hostname] [--reboot]\n' "${0##*/}"
+    printf 'Usage: sudo bash %s [hostname] [--latest] [--reboot]\n' "${0##*/}"
 }
 
 hostname=
+latest=false
 reboot=false
 for option in "$@"; do
     case $option in
+        --latest) latest=true ;;
         --reboot) reboot=true ;;
         -h|--help) usage; exit 0 ;;
         -*) usage >&2; fail "Unknown option $option." ;;
         *) [[ -z $hostname ]] || fail 'Supply only one hostname.'; hostname=$option ;;
     esac
 done
-hostname=${hostname:-hush.home.arpa}
-hostname=${hostname,,}
-label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-[[ ${#hostname} -le 253 && $hostname == *[a-z]* && $hostname =~ ^($label\.)+$label$ ]] \
-    || fail 'Supply a DNS hostname such as hush.home.arpa, without a scheme or port.'
+
+validate_hostname() {
+    hostname=${hostname,,}
+    local label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+    [[ ${#hostname} -le 253 && $hostname == *[a-z]* && $hostname =~ ^($label\.)+$label$ ]] \
+        || fail 'Supply a DNS hostname such as hush.home.arpa, without a scheme or port.'
+}
+if [[ -n $hostname ]]; then
+    validate_hostname
+fi
 
 [[ $EUID == 0 && -n ${SUDO_USER:-} && $SUDO_USER != root ]] \
     || fail 'Run this script with sudo from the Raspberry Pi desktop user account.'
@@ -50,6 +57,18 @@ flock -n 9 || fail 'Another Smoke Signal setup is already running.'
 exec </dev/null
 stage='installing Pi packages'
 trap 'printf "Smoke Signal setup stopped while %s (line %s).\n" "$stage" "$LINENO" >&2' ERR
+caddy_file=/etc/caddy/Caddyfile
+if [[ -z $hostname ]]; then
+    if [[ -f $caddy_file && ! -L $caddy_file ]]; then
+        hostname=$(awk '
+            $0 == "# BEGIN Smoke Signal" { inside = 1; next }
+            $0 == "# END Smoke Signal" { inside = 0; next }
+            inside && NF == 2 && $2 == "{" { print $1; exit }
+        ' "$caddy_file")
+    fi
+    hostname=${hostname:-hush.home.arpa}
+    validate_hostname
+fi
 printf 'Installing Smoke Signal dependencies\n'
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 apt-get -o APT::Update::Error-Mode=any update
@@ -65,19 +84,32 @@ is_checkout() {
     [[ -f $1/pi_server.py && -f $1/display.html && -f $1/display_profile.py && -f $1/windows_apps.py ]]
 }
 
+is_project() {
+    is_checkout "$1" || {
+        $latest && [[ -d $1 ]] &&
+            as_desktop git -C "$1" cat-file -e HEAD:pi_server.py 2>/dev/null &&
+            [[ -z $(as_desktop git -C "$1" rev-parse --show-prefix) ]]
+    }
+}
+
+official_repository=https://github.com/3m3sd1/smoke-signal.git
 script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
 script_project=$(cd -- "$(dirname -- "$script_path")/.." && pwd -P)
-if is_checkout "$script_project"; then
+if is_project "$script_project"; then
     project=$script_project
-elif is_checkout "$PWD"; then
+elif is_project "$PWD"; then
     project=$(pwd -P)
 else
     project=$desktop_home/smoke-signal
     if [[ ! -e $project && ! -L $project ]]; then
         as_desktop env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false \
-            git -c credential.helper= clone -- https://github.com/3m3sd1/smoke-signal.git "$project"
+            git -c credential.helper= clone --branch main -- "$official_repository" "$project"
     fi
-    is_checkout "$project" || fail "$project already exists but is missing the Smoke Signal source files."
+    if $latest; then
+        [[ -d $project ]] || fail "$project must be a directory for the Smoke Signal installation."
+    else
+        is_checkout "$project" || fail "$project already exists but is missing the Smoke Signal source files."
+    fi
     project=$(cd -- "$project" && pwd -P)
 fi
 [[ $project != *[[:cntrl:]]* ]] || fail 'The checkout path contains a control character.'
@@ -110,9 +142,52 @@ caddy_candidate=
 trap 'rm -rf -- "$scratch"; if [[ -n $caddy_candidate ]]; then rm -f -- "$caddy_candidate"; fi' EXIT
 
 # Escape systemd quoting and specifiers. The ExecStart colon disables substitution of $variables.
-systemd_path=${project//\\/\\\\}
-systemd_path=${systemd_path//\"/\\\"}
-systemd_path=${systemd_path//%/%%}
+systemd_arg() {
+    local path=${1//\\/\\\\}
+    path=${path//\"/\\\"}
+    printf '%s' "${path//%/%%}"
+}
+
+receiver_source=$project
+if $latest; then
+    stage='staging the official main branch'
+    release_dir=$project/.pi-releases
+    receiver_source=$release_dir/slot-a
+    # Replace the inactive slot so the current service can keep serving during staging.
+    if [[ -f $receiver_unit ]] && grep -Fq -- "\"$(systemd_arg "$receiver_source/pi_server.py")\"" "$receiver_unit"; then
+        receiver_source=$release_dir/slot-b
+    fi
+    release_commit=$(as_desktop bash -s -- "$official_repository" "$release_dir" "$receiver_source" <<'RELEASE'
+set -Eeuo pipefail
+repository=$1
+release_dir=$2
+slot=$3
+if [[ -L $release_dir || ( -e $release_dir && ! -d $release_dir ) ]]; then
+    printf 'Expected a regular release directory at %s.\n' "$release_dir" >&2
+    exit 1
+fi
+if [[ -L $slot || ( -e $slot && ! -f $slot/.setup-managed ) ]]; then
+    printf 'Cannot replace unmanaged release slot %s.\n' "$slot" >&2
+    exit 1
+fi
+download=$(mktemp -d)
+trap 'rm -rf -- "$download"' EXIT
+env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    git -C "$download" clone --bare --depth=1 --single-branch --branch main -- "$repository" source
+git -C "$download/source" archive -o "$download/main.tar" HEAD
+mkdir -p -- "$release_dir"
+rm -rf --one-file-system -- "$slot"
+mkdir -- "$slot"
+touch -- "$slot/.setup-managed"
+tar -xf "$download/main.tar" -C "$slot"
+git -C "$download/source" rev-parse --verify HEAD
+RELEASE
+    )
+    is_checkout "$receiver_source" || fail 'The official main branch is missing the Smoke Signal receiver files.'
+    printf 'Staged Smoke Signal main at %s\n' "$release_commit"
+fi
+
+stage='starting the loopback receiver'
 cat >"$scratch/$receiver_service" <<UNIT
 $unit_marker
 [Unit]
@@ -120,7 +195,7 @@ Description=Smoke Signal receiver
 
 [Service]
 User=$desktop_user
-ExecStart=:/usr/bin/python3 -B "$systemd_path/pi_server.py" --host 127.0.0.1 --port 8787
+ExecStart=:/usr/bin/python3 -B "$(systemd_arg "$receiver_source/pi_server.py")" --host 127.0.0.1 --port 8787 --token-file "$(systemd_arg "$token_file")"
 Restart=on-failure
 RestartSec=2
 UMask=0077
@@ -130,31 +205,53 @@ NoNewPrivileges=true
 WantedBy=multi-user.target
 UNIT
 systemd-analyze verify "$scratch/$receiver_service"
-if ! cmp -s -- "$scratch/$receiver_service" "$receiver_unit"; then
-    install -m 0644 -- "$scratch/$receiver_service" "$receiver_unit"
-    systemctl daemon-reload
-    systemctl restart "$receiver_service"
-else
-    systemctl start "$receiver_service"
-fi
-systemctl enable "$receiver_service"
 
 probe() {
     curl -q --noproxy '*' --silent --show-error --fail --max-time 3 "$@"
 }
 
 loopback=http://127.0.0.1:8787
-for ((attempt=0; attempt<30; attempt++)); do
-    if probe --output "$scratch/local.json" "$loopback/api/state" 2>/dev/null; then
-        break
+verify_receiver() {
+    local attempt
+    for ((attempt=0; attempt<30; attempt++)); do
+        if probe --output "$scratch/local.json" "$loopback/api/state" 2>/dev/null; then
+            break
+        fi
+        sleep 1
+    done
+    systemctl is-active --quiet "$receiver_service" &&
+        [[ $(receiver_listeners) == '127.0.0.1:8787' && -s $scratch/local.json ]]
+}
+
+if ! cmp -s -- "$scratch/$receiver_service" "$receiver_unit"; then
+    receiver_was_active=false
+    if systemctl is-active --quiet "$receiver_service"; then
+        receiver_was_active=true
     fi
-    sleep 1
-done
-systemctl is-active --quiet "$receiver_service" && [[ $(receiver_listeners) == '127.0.0.1:8787' && -s $scratch/local.json ]] \
-    || fail "The receiver did not start on loopback. Inspect sudo journalctl -u $receiver_service."
+    if [[ -f $receiver_unit ]]; then
+        cp -p -- "$receiver_unit" "$scratch/previous-receiver"
+    fi
+    install -m 0644 -- "$scratch/$receiver_service" "$receiver_unit"
+    if ! { systemctl daemon-reload && systemctl restart "$receiver_service" && verify_receiver; }; then
+        systemctl stop "$receiver_service" || true
+        if [[ -f $scratch/previous-receiver ]]; then
+            install -m 0644 -- "$scratch/previous-receiver" "$receiver_unit"
+        else
+            rm -f -- "$receiver_unit"
+        fi
+        systemctl daemon-reload
+        if $receiver_was_active; then
+            systemctl start "$receiver_service" || true
+        fi
+        fail "The new receiver did not start on loopback. The previous unit configuration was restored. Inspect sudo journalctl -u $receiver_service."
+    fi
+else
+    systemctl start "$receiver_service"
+    verify_receiver || fail "The receiver did not start on loopback. Inspect sudo journalctl -u $receiver_service."
+fi
+systemctl enable "$receiver_service"
 
 stage='configuring and checking LAN HTTPS'
-caddy_file=/etc/caddy/Caddyfile
 [[ -f $caddy_file && ! -L $caddy_file ]] || fail "Expected the packaged Caddy configuration at $caddy_file."
 systemctl is-active --quiet caddy-api.service && fail 'The API-managed Caddy service is active. Use the packaged Caddyfile service.'
 

@@ -1,5 +1,6 @@
 *.token
 /hush-root.crt
+/.pi-releases/
 __pycache__/
 *.py[cod]
 /dist/
