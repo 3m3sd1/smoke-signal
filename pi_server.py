@@ -26,6 +26,11 @@ KINDS = {"input", "activity", "reply"}
 SIGNAL_APPS = {"codex", "edge", "chrome", "chromium"}
 LEASE_SECONDS = 5 * 60
 TELEMETRY_MAX_AGE_SECONDS = 30
+LOCAL_APPS_MAX_AGE_SECONDS = 30
+LOCAL_APPS_BODY_LIMIT = 200 * 1024
+LOCAL_APPS_LIMIT = 32
+LOCAL_APP_ICON_LIMIT = 6144
+LOCAL_APP_PNG_HEADER = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x20\x00\x00\x00\x20"
 SUMMARY_HEADER_LIMIT = 32 * 1024
 SUMMARY_LENGTH_LIMIT = 120
 MARKERS_HEADER_LIMIT = 1024
@@ -108,8 +113,41 @@ def read_client_telemetry(headers):
 def unique_json_fields(pairs):
     fields = dict(pairs)
     if len(pairs) != len(fields):
-        raise ValueError("Duplicate display profile field.")
+        raise ValueError("Duplicate JSON field.")
     return fields
+
+
+def read_local_apps(payload):
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"apps"}
+        or not isinstance(payload["apps"], list)
+        or len(payload["apps"]) > LOCAL_APPS_LIMIT
+    ):
+        raise ValueError
+
+    apps = []
+    focused_count = 0
+    for index, app in enumerate(payload["apps"], start=1):
+        if (
+            not isinstance(app, dict)
+            or set(app) != {"icon", "focused"}
+            or not isinstance(app["focused"], bool)
+        ):
+            raise ValueError
+        focused_count += app["focused"]
+        if focused_count > 1:
+            raise ValueError
+
+        icon = app["icon"]
+        if icon is not None:
+            if not isinstance(icon, str) or len(icon) > LOCAL_APP_ICON_LIMIT:
+                raise ValueError
+            png = b64decode(icon, validate=True)
+            if len(png) < 33 or not png.startswith(LOCAL_APP_PNG_HEADER):
+                raise ValueError
+        apps.append({"name": f"App {index}", "icon": icon, "focused": app["focused"]})
+    return apps
 
 
 def read_display_profile(headers):
@@ -133,12 +171,25 @@ class DisplayState:
         self.deadline = 0
         self.telemetry = None
         self.telemetry_deadline = 0
+        self.local_apps = []
+        self.local_apps_deadline = 0
         self.profile = None
         self.signals = deque(maxlen=12)
         self.signal_log = deque(maxlen=12)
         self.seen = deque(maxlen=512)
         self.stream = secrets.token_hex(8)
         self.sequence = 0
+
+    def replace_local_apps(self, apps):
+        with self.lock:
+            self.local_apps = apps
+            self.local_apps_deadline = monotonic() + LOCAL_APPS_MAX_AGE_SECONDS
+
+    def local_apps_snapshot(self):
+        with self.lock:
+            if monotonic() >= self.local_apps_deadline:
+                self.local_apps = []
+            return {"apps": self.local_apps}
 
     def snapshot(self, *, include_summaries=False):
         with self.lock:
@@ -294,11 +345,13 @@ def handler_for(token, display_path):
                 self.reply(state.snapshot(include_summaries=self.is_receiver_loopback()), revision=revision)
             elif self.path == "/api/local-apps" and self.is_windows_loopback():
                 self.reply(local_app_snapshot())
+            elif self.path == "/api/local-apps" and self.is_receiver_loopback():
+                self.reply(state.local_apps_snapshot())
             else:
                 self.reply({"error": "Not found"}, 404)
 
         def do_POST(self):
-            if self.path != "/api/update":
+            if self.path not in ("/api/update", "/api/local-apps"):
                 self.reply({"error": "Not found"}, 404)
                 return
             if not compare_digest(self.headers.get("Authorization", "").encode(), authorization):
@@ -306,6 +359,9 @@ def handler_for(token, display_path):
                 return
             if self.headers.get_content_type() != "application/json":
                 self.reply({"error": "Expected application/json"}, 415)
+                return
+            if self.path == "/api/local-apps":
+                self.receive_local_apps()
                 return
             try:
                 size = int(self.headers.get("Content-Length", ""))
@@ -322,6 +378,29 @@ def handler_for(token, display_path):
             except (ValueError, TimeoutError, RecursionError):
                 self.reply({"error": "Invalid update"}, 400)
                 return
+            self.reply({"ok": True})
+
+        def receive_local_apps(self):
+            try:
+                lengths = self.headers.get_all("Content-Length", [])
+                if (
+                    self.headers.get_all("Transfer-Encoding") is not None
+                    or len(lengths) != 1
+                    or not re.fullmatch(r"[0-9]+", lengths[0])
+                ):
+                    raise ValueError
+                size = int(lengths[0])
+                if not 0 < size <= LOCAL_APPS_BODY_LIMIT:
+                    raise ValueError
+                body = self.rfile.read(size)
+                if len(body) != size:
+                    raise ValueError
+                apps = read_local_apps(json.loads(body, object_pairs_hook=unique_json_fields))
+            except (ValueError, TimeoutError, RecursionError):
+                self.reply({"error": "Invalid local apps"}, 400)
+                return
+
+            state.replace_local_apps(apps)
             self.reply({"ok": True})
 
         def log_message(self, fmt, *args):

@@ -36,7 +36,7 @@ The installer prints the paths to both files before rebooting. By default they a
 
 3. Point the chosen hostname to the Pi’s LAN IP using local DNS or the Windows `hosts` file. Open `https://hush.home.arpa/` (or your chosen hostname) and check that it loads without a certificate warning. Use that HTTPS address as the receiver URL in Smoke Signal and select **Connect**.
 
-The Pi kiosk opens the local display, where English excerpts can appear. The LAN HTTPS view shows signal categories and supported app markers.
+The Pi kiosk opens the local display, where English excerpts and the Windows app strip can appear. The LAN HTTPS view shows signal categories and supported app markers.
 
 ### Manual Pi setup
 
@@ -112,7 +112,7 @@ The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\
 
 The Windows client lists visible apps locally. Short excerpts from Codex turns travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive signal categories and any supported app marker.
 
-When the receiver runs on the Windows PC with `python .\pi_server.py --host 127.0.0.1`, open `http://127.0.0.1:8787/` to view the live strip of monochrome app icons. A card highlights the focused app. The receiver reads visible top-level Windows apps directly on the PC, including while the desktop client is disconnected.
+The local display shows monochrome icons for open Windows apps and highlights the focused app. When the receiver is on the Pi, the connected Windows client sends the icons and focus marker. App names, window titles, and executable paths stay on Windows. The Pi clears the strip after 30 seconds without a snapshot. When the receiver runs directly on the Windows PC with `python .\pi_server.py --host 127.0.0.1`, it can read open apps locally even while the client is disconnected.
 
 The live display reloads automatically when `display.html` changes. Press **R** in the display to reload it manually.
 
@@ -167,6 +167,7 @@ The extension sends hostnames directly to the local Windows client. Full URLs, p
 
 - `GET /` serves the Hush screen.
 - `GET /api/state` returns the current public state and recent signals with receiver-generated timestamps. `signal_log` retains Input and Reply history independently of Activity. `signals_have_summaries` confirms the receiver accepted text for every listed signal.
+- `POST /api/local-apps` accepts a snapshot of monochrome app icons and focus from the Windows client. It requires the display bearer token and a JSON body of the form `{"apps":[{"icon":null,"focused":true}]}`. An icon can be a base64-encoded 32 × 32 PNG. `GET /api/local-apps` makes the strip available to the receiver’s direct loopback display.
 - `POST /api/update` requires `Authorization: Bearer <token>` and `Content-Type: application/json`.
 - `X-Signal-Summaries` carries a URL-safe base64 JSON object mapping signal IDs to short text excerpts. Each published signal needs a nonblank excerpt. State-only updates can omit this header. Only the receiver’s loopback display receives excerpts in its state response.
 - The optional `X-Signal-Apps` header carries a JSON object mapping signal IDs to built-in icon keys (`codex`, `edge`, `chrome`, or `chromium`). The receiver returns recognized keys as `app` on the corresponding signals.

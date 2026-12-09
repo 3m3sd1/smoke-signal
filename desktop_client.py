@@ -6,6 +6,7 @@ from collections import deque
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ from adapter_state import AdapterState, SIGNAL_APPS
 from celebrate_skill_installer import CelebrateInstallError, install_celebrate_skill
 from display_profile import validate_profile
 from profile_avatar import encode_avatar
-from windows_apps import WindowsTelemetry, windows_snapshot
+from windows_apps import WindowsTelemetry, app_icon, windows_snapshot
 
 
 MAX_RECORD = 512 * 1024
@@ -36,6 +37,11 @@ QUIET_SECONDS = 5 * 60
 SUMMARY_LIMIT = 120
 ADAPTER_TOKEN_LIMIT = 1024
 PROFILE_FILE_LIMIT = 32 * 1024
+APP_STRIP_LIMIT = 32
+APP_STRIP_ICON_LIMIT = 6144
+APP_STRIP_HEARTBEAT = 15
+APP_STRIP_RETRY = 10
+APP_STRIP_UNAVAILABLE_RETRY = 60
 INPUT_CONTEXT_WINDOW = 5
 COMMENTARY_PAIR_WINDOW = 2
 TOOL_CALLS = {"function_call", "custom_tool_call", "web_search_call", "image_generation_call"}
@@ -606,9 +612,19 @@ def prepare_adapter(args, workspace):
         return None, "Adapters unavailable. The adapter token file contains an invalid bearer token."
 
 
+@lru_cache(maxsize=128)
+def app_strip_icon(path):
+    try:
+        icon = app_icon(path)
+    except OSError:
+        return None
+    return icon.decode("ascii") if icon and len(icon) <= APP_STRIP_ICON_LIMIT else None
+
+
 class Publisher:
     def __init__(self, endpoint, token, workspace=None, adapter_token=None):
         self.endpoint = endpoint
+        self.app_strip_endpoint = endpoint.removesuffix("/update") + "/local-apps"
         self.token = token
         self.opener = build_opener(ProxyHandler({}), NoRedirect())
         self.pending = deque(maxlen=48)
@@ -616,6 +632,9 @@ class Publisher:
         self.profile_header = None
         self.last_profile_header = None
         self.next_attempt = 0
+        self.last_app_strip = None
+        self.last_app_strip_at = float("-inf")
+        self.next_app_strip_attempt = 0
         self.dropped_signals_log = (workspace or workspace_root()) / "dropped-signals.log"
         self.private_tokens = tuple(secret for secret in (token, adapter_token) if secret)
 
@@ -696,6 +715,36 @@ class Publisher:
         self.last_profile_header = self.profile_header
         return "Connected"
 
+    def send_app_strip(self, focused, apps, now):
+        if now < self.next_app_strip_attempt:
+            return
+
+        visible = apps[:APP_STRIP_LIMIT]
+        for app in apps[APP_STRIP_LIMIT:]:
+            if app[0] == focused:
+                visible = visible[:-1] + (app,)
+                break
+        strip = tuple((path, name == focused) for name, path in visible)
+        if strip == self.last_app_strip and now - self.last_app_strip_at < APP_STRIP_HEARTBEAT:
+            return
+
+        payload = {"apps": [{"icon": app_strip_icon(path), "focused": active} for path, active in strip]}
+        headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
+        # At most 32 base64 icons of 6144 characters plus compact JSON fit within 200 KiB.
+        request = Request(self.app_strip_endpoint, json.dumps(payload, separators=(",", ":")).encode(), headers)
+        try:
+            with self.opener.open(request, timeout=0.75):
+                pass
+        except HTTPError as error:
+            error.close()
+            delay = APP_STRIP_UNAVAILABLE_RETRY if error.code == 404 else APP_STRIP_RETRY
+            self.next_app_strip_attempt = now + delay
+        except (OSError, ValueError):
+            self.next_app_strip_attempt = now + APP_STRIP_RETRY
+        else:
+            self.last_app_strip = strip
+            self.last_app_strip_at = now
+
 
 def monitor(endpoint, token, folder, stop, commands, updates, adapter_token=None,
             adapter_port=DEFAULT_PORT, *, workspace=None, adapter_warning=None):
@@ -734,7 +783,7 @@ def monitor(endpoint, token, folder, stop, commands, updates, adapter_token=None
                 pass
             events = listener.drain() if listener is not None else []
             observed_at = datetime.now(timezone.utc)
-            active_app, apps = windows_snapshot()
+            active_app, apps = windows_snapshot(include_paths=True)
             if active_app == previous_focus:
                 focus_ticks += 1
             else:
@@ -758,8 +807,11 @@ def monitor(endpoint, token, folder, stop, commands, updates, adapter_token=None
                 last_heartbeat = now
             status = publisher.send(state, now, sampled) or status
             connection = f"{status} · {adapter_warning}" if adapter_warning else status
-            updates.put((connection, state, active_turns, active_app, apps, folder.is_dir(),
+            app_names = tuple(name for name, _ in apps)
+            updates.put((connection, state, active_turns, active_app, app_names, folder.is_dir(),
                          adapter_operations if listener is not None else None))
+            if status == "Connected":
+                publisher.send_app_strip(active_app, apps, now)
             stop.wait(1)
 
 
