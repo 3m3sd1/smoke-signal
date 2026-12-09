@@ -312,7 +312,11 @@ PY
 
 raspi-config nonint do_wayland W2
 raspi-config nonint do_boot_behaviour B4
-lightdm --show-config >"$scratch/lightdm.conf"
+# LightDM writes its effective configuration to stderr.
+lightdm --show-config >"$scratch/lightdm.conf" 2>&1 || {
+    cat "$scratch/lightdm.conf" >&2
+    fail 'Could not read the effective LightDM configuration.'
+}
 awk -v user="$desktop_user" -v session="$desktop_session" '
     $NF == "autologin-user=" user { found_user = 1 }
     $NF == "autologin-session=" session { found_session = 1 }
