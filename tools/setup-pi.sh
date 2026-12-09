@@ -359,9 +359,10 @@ until curl -q --noproxy '*' --silent --fail --max-time 3 --output /dev/null "$ur
 done
 profile=${XDG_STATE_HOME:-"$HOME/.local/state"}/smoke-signal/chromium
 mkdir -p -- "$profile"
+# Set Chromium's startup color scheme before the display's CSS can take over.
 # The dedicated kiosk profile starts unattended without a desktop keyring.
 exec chromium --ozone-platform=wayland --kiosk --noerrdialogs --no-first-run --password-store=basic \
-    --user-data-dir="$profile" "$url/"
+    --force-dark-mode --user-data-dir="$profile" "$url/"
 KIOSK
 sh -n "$scratch/smoke-signal-kiosk"
 install -m 0755 -- "$scratch/smoke-signal-kiosk" /usr/local/bin/smoke-signal-kiosk
