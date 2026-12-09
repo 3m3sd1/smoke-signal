@@ -1,7 +1,7 @@
 """Windows publisher for the Hush Raspberry Pi display."""
 
 import argparse
-from base64 import urlsafe_b64encode
+from base64 import b64decode, b64encode, urlsafe_b64encode
 from collections import deque
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -37,6 +37,8 @@ QUIET_SECONDS = 5 * 60
 SUMMARY_LIMIT = 120
 ADAPTER_TOKEN_LIMIT = 1024
 PROFILE_FILE_LIMIT = 32 * 1024
+CLIENT_SETTINGS_LIMIT = 32 * 1024
+DEFAULT_PI_ADDRESS = "http://localhost:8787"
 APP_STRIP_LIMIT = 32
 APP_STRIP_ICON_LIMIT = 6144
 APP_STRIP_HEARTBEAT = 15
@@ -540,19 +542,91 @@ def read_profile(path):
     return validate_profile(json.loads(data))
 
 
-def save_profile(path, profile):
-    profile = validate_profile(profile)
+def write_workspace_file(path, text, prefix):
     temporary_path = None
     try:
         with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                prefix=".profile-", delete=False) as staging:
+                                prefix=prefix, delete=False) as staging:
             temporary_path = Path(staging.name)
-            staging.write(profile_json(profile) + "\n")
+            staging.write(text + "\n")
         temporary_path.replace(path)
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
+
+
+def save_profile(path, profile):
+    profile = validate_profile(profile)
+    write_workspace_file(path, profile_json(profile), ".profile-")
     return profile
+
+
+def protect_client_token(data, *, decrypt=False):
+    if os.name != "nt":
+        raise OSError("Windows data protection is unavailable.")
+    import ctypes as c
+    from ctypes import wintypes as w
+
+    class DataBlob(c.Structure):
+        _fields_ = [("size", w.DWORD), ("data", c.c_void_p)]
+
+    crypt = c.WinDLL("crypt32", use_last_error=True)
+    transform = crypt.CryptUnprotectData if decrypt else crypt.CryptProtectData
+    transform.argtypes = [c.POINTER(DataBlob), c.c_void_p, c.c_void_p, c.c_void_p,
+                          c.c_void_p, w.DWORD, c.POINTER(DataBlob)]
+    transform.restype = w.BOOL
+    free = c.WinDLL("kernel32").LocalFree
+    free.argtypes = [c.c_void_p]
+    free.restype = c.c_void_p
+
+    source = DataBlob(len(data), c.cast(data, c.c_void_p))
+    result = DataBlob()
+    # Forbid UI and retain DPAPI's default Windows user scope.
+    if not transform(c.byref(source), None, None, None, None, 0x01, c.byref(result)):
+        raise c.WinError(c.get_last_error())
+    try:
+        return c.string_at(result.data, result.size)
+    finally:
+        if decrypt:
+            c.memset(result.data, 0, result.size)
+        free(result.data)
+
+
+def read_client_settings(path):
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(CLIENT_SETTINGS_LIMIT + 1)
+        if len(data) > CLIENT_SETTINGS_LIMIT:
+            raise ValueError
+        settings = json.loads(data)
+        if not isinstance(settings, dict) or not isinstance(settings.get("address"), str):
+            raise ValueError
+        address = settings["address"]
+        address.encode("utf-8")  # Ensure the saved value can be passed to Tk.
+    except FileNotFoundError:
+        return DEFAULT_PI_ADDRESS, "", None
+    except (OSError, ValueError, RecursionError):
+        return DEFAULT_PI_ADDRESS, "", "Could not load the saved connection settings."
+
+    try:
+        encrypted = settings["display_token_dpapi"]
+        if encrypted is None:
+            token = ""
+        elif isinstance(encrypted, str) and encrypted:
+            token = protect_client_token(b64decode(encrypted, validate=True), decrypt=True).decode("utf-8")
+        else:
+            raise ValueError
+    except (AttributeError, KeyError, OSError, ValueError):
+        return address, "", "Could not load the saved display token. Enter it again to connect."
+    return address, token, None
+
+
+def save_client_settings(path, address, token):
+    encrypted = b64encode(protect_client_token(token.encode("utf-8"))).decode("ascii") if token else None
+    text = json.dumps({"address": address, "display_token_dpapi": encrypted})
+    if len(text) + 2 > CLIENT_SETTINGS_LIMIT:  # Allow for the Windows line ending.
+        raise ValueError
+    write_workspace_file(path, text, ".client-")
 
 
 def create_adapter_token_file(path):
@@ -839,6 +913,9 @@ def main():
     workspace = workspace_root()
     adapter_token, adapter_warning = prepare_adapter(args, workspace)
     disconnected_status = f"Disconnected · {adapter_warning}" if adapter_warning else "Disconnected"
+    client_settings_path = workspace / "client.json"
+    saved_address, saved_token, client_settings_warning = read_client_settings(client_settings_path)
+    last_saved_connection = (saved_address, saved_token)
     profile_path = workspace / "profile.json"
     profile_warning = None
     try:
@@ -857,8 +934,8 @@ def main():
     frame.pack(fill="both", expand=True)
     frame.columnconfigure(1, weight=1)
 
-    address = tk.StringVar(value="http://localhost:8787")
-    token = tk.StringVar()
+    address = tk.StringVar(value=saved_address)
+    token = tk.StringVar(value=saved_token)
     username = tk.StringVar(value=saved_profile["username"] if saved_profile is not None else "")
     profile_status = tk.StringVar(value=profile_warning or ("Avatar saved" if draft_avatar else "No avatar"))
     mode = tk.StringVar(value="Follow Codex")
@@ -893,6 +970,16 @@ def main():
     app_list.grid(row=10, column=1, sticky="nsew", padx=(12, 0), pady=4)
     frame.rowconfigure(10, weight=1)
     ttk.Label(frame, textvariable=status, wraplength=450).grid(row=11, columnspan=2, sticky="w", pady=(8, 0))
+    settings_notice = ttk.Label(frame, wraplength=450)
+
+    def show_settings_notice(warning):
+        if warning:
+            settings_notice.config(text=warning)
+            settings_notice.grid(row=12, columnspan=2, sticky="w", pady=(4, 0))
+        else:
+            settings_notice.grid_remove()
+
+    show_settings_notice(client_settings_warning)
 
     buttons = ttk.Frame(frame)
     buttons.grid(row=8, column=1, sticky="w", padx=(12, 0), pady=4)
@@ -900,12 +987,30 @@ def main():
     worker = stop = None
     listed_apps = ()
 
+    def remember_connection():
+        nonlocal last_saved_connection, client_settings_warning
+        current = (address.get(), token.get())
+        if current == last_saved_connection:
+            show_settings_notice(client_settings_warning)
+            return None
+        try:
+            save_client_settings(client_settings_path, *current)
+        except (AttributeError, OSError, ValueError):
+            warning = "Could not save the connection settings in the Smoke Signal folder."
+            show_settings_notice(warning)
+            return warning
+        last_saved_connection = current
+        client_settings_warning = None
+        show_settings_notice(None)
+        return None
+
     def connect():
         nonlocal worker, stop, commands, updates
         if worker and worker.is_alive():
             stop.set()
             status.set("Disconnecting")
             return
+        remember_connection()
         try:
             endpoint = update_endpoint(address.get())
             display_token = token.get().strip()
@@ -1040,8 +1145,11 @@ def main():
         root.after(250, refresh)
 
     def close():
+        warning = remember_connection()
         if stop:
             stop.set()
+        if warning:
+            messagebox.showwarning("Hush Desktop", warning, parent=root)
         root.destroy()
 
     root.protocol("WM_DELETE_WINDOW", close)

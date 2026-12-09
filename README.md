@@ -96,6 +96,8 @@ The Windows executable bundles Python and Tkinter. If you cloned the source, use
 2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
 3. Leave the app running. **Follow Codex** is the default. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Hush’s dance in the current pose.
 
+The client remembers the receiver URL and display token in a Git-ignored `client.json` in the workspace. Windows encrypts the saved token for the current user. The next launch fills in both fields. Select **Connect** when you’re ready.
+
 Use the profile controls to set a username and choose an optional PNG, JPEG, WebP, or GIF avatar or logo. Click **Save profile** to show the card beside the cabinet emblem. The Windows client saves the profile in a Git-ignored `profile.json` in the workspace and publishes a small image copy with the username.
 
 The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\.codex\sessions`. For a different log directory, run `& ".\dist\Smoke Signal.exe" --sessions "C:\path\to\sessions"` in PowerShell. The monitor follows appended records in Codex Desktop logs and compatible Codex CLI logs. At startup it uses record timestamps and searches backward in bounded batches for the latest turn boundary. This recovers active turns without replaying old signals.

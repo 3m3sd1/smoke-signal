@@ -6,3 +6,4 @@ __pycache__/
 /dist/
 /dropped-signals.log
 /profile.json
+/client.json
