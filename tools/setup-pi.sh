@@ -39,12 +39,8 @@ source /etc/os-release
    -r /proc/device-tree/model && $(tr -d '\000' </proc/device-tree/model) == 'Raspberry Pi '* &&
    -d /run/systemd/system && -x /etc/init.d/lightdm ]] \
     || fail 'This installer requires Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie) with systemd and LightDM.'
-command -v raspi-config >/dev/null || fail 'Raspberry Pi Desktop is missing raspi-config.'
-if [[ -r /usr/share/wayland-sessions/rpd-labwc.desktop ]]; then
-    desktop_session=rpd-labwc
-elif [[ -r /usr/share/wayland-sessions/LXDE-pi-labwc.desktop ]]; then
-    desktop_session=LXDE-pi-labwc
-else
+if [[ ! -r /usr/share/wayland-sessions/rpd-labwc.desktop &&
+      ! -r /usr/share/wayland-sessions/LXDE-pi-labwc.desktop ]]; then
     fail 'The Raspberry Pi labwc desktop session is missing.'
 fi
 
@@ -58,7 +54,7 @@ printf 'Installing Smoke Signal dependencies\n'
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
 apt-get -o APT::Update::Error-Mode=any update
 apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install \
-    ca-certificates caddy chromium curl git iproute2 python3 swayidle wlr-randr wtype
+    ca-certificates caddy chromium curl git iproute2 python3 swaybg swayidle wlr-randr wtype
 
 stage='locating the project checkout'
 as_desktop() {
@@ -256,14 +252,16 @@ if [ -n "$output" ]; then
     wlr-randr --output "$output" --mode 1920x1080 || :
 fi
 
+swaybg -c '#000000' &
+# Only apply the cursor timeout. labwc restores the cursor on pointer input.
+swayidle -C /dev/null timeout 5 'wtype -P F24 -p F24' &
+
 url=http://127.0.0.1:8787
 until curl -q --noproxy '*' --silent --fail --max-time 3 --output /dev/null "$url/"; do
     sleep 2
 done
 profile=${XDG_STATE_HOME:-"$HOME/.local/state"}/smoke-signal/chromium
 mkdir -p -- "$profile"
-# Only apply the cursor timeout. labwc restores the cursor on pointer input.
-swayidle -C /dev/null timeout 5 'wtype -P F24 -p F24' &
 # The dedicated kiosk profile starts unattended without a desktop keyring.
 exec chromium --ozone-platform=wayland --kiosk --noerrdialogs --no-first-run --password-store=basic \
     --user-data-dir="$profile" "$url/"
@@ -271,118 +269,101 @@ KIOSK
 sh -n "$scratch/smoke-signal-kiosk"
 install -m 0755 -- "$scratch/smoke-signal-kiosk" /usr/local/bin/smoke-signal-kiosk
 
-as_desktop python3 - "$desktop_home" <<'PY'
-import re
-import stat
-import subprocess
-import sys
-import tempfile
-from pathlib import Path
-from xml.dom import minidom
-from xml.parsers.expat import ExpatError
+install_kiosk_config() {
+    local candidate=$1 destination=$2
+    if [[ -L $destination || ( -e $destination && ! -f $destination ) ]]; then
+        fail "$destination is not a regular configuration file."
+    fi
+    if [[ -f $destination ]] && ! grep -Fq 'Managed by Smoke Signal setup' "$destination"; then
+        fail "$destination already contains an unmanaged configuration."
+    fi
+    if ! cmp -s -- "$candidate" "$destination"; then
+        install -D -m 0644 -- "$candidate" "$destination"
+    fi
+}
 
+# Start bare labwc with its own config directory so Pi Desktop's wallpaper,
+# panel and desktop blanking cannot run in the kiosk session.
+[[ -x /usr/bin/labwc ]] || fail 'The labwc compositor is missing.'
+kiosk_session=smoke-signal-kiosk
+cat >"$scratch/kiosk.desktop" <<'DESKTOP'
+# Managed by Smoke Signal setup
+[Desktop Entry]
+Type=Application
+Name=Smoke Signal Kiosk
+Exec=/usr/bin/labwc --config-dir /etc/smoke-signal/labwc --session /usr/local/bin/smoke-signal-kiosk
+TryExec=/usr/bin/labwc
+DESKTOP
+cat >"$scratch/kiosk.xml" <<'XML'
+<!-- Managed by Smoke Signal setup -->
+<labwc_config>
+  <keyboard>
+    <keybind key="F24"><action name="HideCursor" /></keybind>
+    <keybind key="A-F4"><action name="Exit" /></keybind>
+  </keyboard>
+</labwc_config>
+XML
+install_kiosk_config "$scratch/kiosk.xml" /etc/smoke-signal/labwc/rc.xml
+install_kiosk_config "$scratch/kiosk.desktop" "/usr/share/wayland-sessions/$kiosk_session.desktop"
 
-def read_config(path, default, default_mode):
-    if path.is_symlink() or (path.exists() and not path.is_file()):
-        sys.exit(f"Expected a regular labwc configuration file at {path}.")
-    try:
-        return path.read_bytes(), stat.S_IMODE(path.stat().st_mode)
-    except FileNotFoundError:
-        return default, default_mode
+# LightDM applies local seat settings after the distribution's [Seat:*] defaults.
+cat >"$scratch/kiosk.conf" <<LIGHTDM
+$unit_marker
+[Seat:seat0]
+autologin-user=$desktop_user
+autologin-guest=false
+autologin-session=$kiosk_session
+autologin-user-timeout=0
+autologin-in-background=false
+LIGHTDM
+install_kiosk_config "$scratch/kiosk.conf" /etc/lightdm/lightdm.conf.d/90-smoke-signal-kiosk.conf
 
-
-def replace_config(path, content, mode, *, shell=False):
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as staged:
-        staged.write(content)
-        candidate = Path(staged.name)
-    try:
-        if shell:
-            subprocess.run(["/bin/sh", "-n", candidate], check=True)
-        candidate.chmod(mode)
-        candidate.replace(path)
-    finally:
-        candidate.unlink(missing_ok=True)
-
-
-def children(parent, name):
-    return [node for node in parent.childNodes
-            if node.nodeType == node.ELEMENT_NODE and node.localName == name]
-
-
-def append_setting(parent, tag, depth, **attributes):
-    document = parent.ownerDocument
-    if parent.prefix:
-        tag = f"{parent.prefix}:{tag}"
-    setting = document.createElementNS(parent.namespaceURI, tag)
-    for key, value in attributes.items():
-        setting.setAttribute(key, value)
-    closing_indent = parent.lastChild
-    if (closing_indent is None or closing_indent.nodeType != closing_indent.TEXT_NODE
-            or closing_indent.data.strip()):
-        closing_indent = document.createTextNode("\n" + "  " * (depth - 1))
-        parent.appendChild(closing_indent)
-    parent.insertBefore(document.createTextNode("\n" + "  " * depth), closing_indent)
-    return parent.insertBefore(setting, closing_indent)
-
-
-config = Path(sys.argv[1], ".config/labwc")
-config.mkdir(parents=True, exist_ok=True)
-rc = config / "rc.xml"
-# Raspberry Pi's labwc-pi starts labwc with -m, which merges the system configuration.
-old, mode = read_config(rc, b"<labwc_config />", 0o644)
-try:
-    document = minidom.parseString(old)
-except ExpatError as error:
-    sys.exit(f"Could not parse {rc}: {error}")
-root = document.documentElement
-if root.localName not in {"labwc_config", "openbox_config"}:
-    sys.exit(f"Expected a labwc_config or openbox_config root in {rc}.")
-
-keyboards = children(root, "keyboard")
-bindings = [binding for keyboard in keyboards for binding in children(keyboard, "keybind")
-            if binding.getAttribute("key").strip().casefold() == "f24"]
-if bindings:
-    if len(bindings) != 1 or [action.getAttribute("name").casefold()
-                              for action in children(bindings[0], "action")] != ["hidecursor"]:
-        sys.exit(f"F24 is already bound in {rc}. It is used for the Smoke Signal cursor timeout.")
-else:
-    keyboard = keyboards[-1] if keyboards else append_setting(root, "keyboard", 1)
-    binding = append_setting(keyboard, "keybind", 2, key="F24")
-    append_setting(binding, "action", 3, name="HideCursor")
-    updated = document.toxml(encoding="UTF-8").replace(b"?>", b"?>\n", 1) + b"\n"
-    replace_config(rc, updated, mode)
-
-autostart = config / "autostart"
-launch = b"/usr/local/bin/smoke-signal-kiosk &"
-old, mode = read_config(autostart, b"", 0o755)
-
-# Remove Raspberry Pi's desktop blanking command and a previous managed launch.
-lines = [line for line in old.splitlines(keepends=True)
-         if line.strip() != launch
-         and not re.match(rb"\s*(?:/usr/bin/)?swayidle\s+.*\bwlopm\s+--off\b", line)]
-index = int(bool(lines and lines[0].startswith(b"#!")))
-if index and not lines[0].endswith(b"\n"):
-    lines[0] += b"\n"
-lines.insert(index, launch + b"\n")
-content = b"".join(lines)
-if old != content or not mode & stat.S_IXUSR:
-    replace_config(autostart, content, mode | stat.S_IXUSR, shell=True)
-PY
-
-raspi-config nonint do_wayland W2
-raspi-config nonint do_boot_behaviour B4
 # LightDM writes its effective configuration to stderr.
 lightdm --show-config >"$scratch/lightdm.conf" 2>&1 || {
     cat "$scratch/lightdm.conf" >&2
     fail 'Could not read the effective LightDM configuration.'
 }
-awk -v user="$desktop_user" -v session="$desktop_session" '
-    $NF == "autologin-user=" user { found_user = 1 }
-    $NF == "autologin-session=" session { found_session = 1 }
-    END { exit !(found_user && found_session) }
+awk -v user="$desktop_user" -v kiosk="$kiosk_session" '
+    $NF ~ /^\[/ { local_seat = ($NF == "[Seat:seat0]"); next }
+    local_seat { settings[$NF] = 1 }
+    END {
+        exit !(settings["autologin-user=" user] && settings["autologin-guest=false"] &&
+               settings["autologin-session=" kiosk] && settings["autologin-user-timeout=0"] &&
+               settings["autologin-in-background=false"])
+    }
 ' "$scratch/lightdm.conf" \
-    && [[ $(systemctl get-default) == graphical.target ]] \
-    || fail 'LightDM did not select desktop autologin with the Raspberry Pi labwc session. Check sudo lightdm --show-config.'
+    || fail 'LightDM did not select the Smoke Signal kiosk for automatic login. Check sudo lightdm --show-config.'
+
+# Remove the launch line from earlier installations so normal desktop logins
+# no longer launch the kiosk. Leave the user's other desktop settings alone.
+as_desktop python3 - "$desktop_home" <<'PY'
+import stat
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+autostart = Path(sys.argv[1], ".config/labwc/autostart")
+if autostart.is_symlink() or not autostart.is_file():
+    sys.exit(0)
+old = autostart.read_bytes()
+launch = b"/usr/local/bin/smoke-signal-kiosk &"
+updated = b"".join(line for line in old.splitlines(keepends=True) if line.strip() != launch)
+if old == updated:
+    sys.exit(0)
+with tempfile.NamedTemporaryFile(dir=autostart.parent, delete=False) as staged:
+    staged.write(updated)
+    candidate = Path(staged.name)
+try:
+    subprocess.run(["/bin/sh", "-n", candidate], check=True)
+    candidate.chmod(stat.S_IMODE(autostart.stat().st_mode))
+    candidate.replace(autostart)
+finally:
+    candidate.unlink(missing_ok=True)
+PY
+
+systemctl set-default graphical.target
+[[ $(systemctl get-default) == graphical.target ]] || fail 'The Pi is not set to boot into the graphical target.'
 
 printf 'LAN URL: https://%s/\nPublic root certificate: %s\nDesktop token file: %s\n' "$hostname" "$root_export" "$token_file"
 if $reboot; then
