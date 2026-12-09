@@ -1,4 +1,5 @@
 *.token
+/hush-root.crt
 __pycache__/
 *.py[cod]
 /dist/
