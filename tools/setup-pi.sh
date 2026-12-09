@@ -463,6 +463,48 @@ PY
 systemctl set-default graphical.target
 [[ $(systemctl get-default) == graphical.target ]] || fail 'The Pi is not set to boot into the graphical target.'
 
+stage='disabling the Raspberry Pi boot splashes'
+python3 - /boot/firmware <<'PY'
+from pathlib import Path
+import re
+from shutil import copymode
+import sys
+from tempfile import NamedTemporaryFile
+
+boot = Path(sys.argv[1])
+config_path = (boot / "config.txt").resolve(strict=True)
+cmdline_path = (boot / "cmdline.txt").resolve(strict=True)
+config = config_path.read_bytes()
+cmdline = cmdline_path.read_bytes()
+
+
+def replace_if_changed(path, old, new):
+    if old == new:
+        return
+    candidate = None
+    try:
+        with NamedTemporaryFile(dir=path.parent, delete=False) as staged:
+            candidate = Path(staged.name)
+            staged.write(new)
+        copymode(path, candidate)
+        candidate.replace(path)
+    finally:
+        if candidate is not None:
+            candidate.unlink(missing_ok=True)
+
+
+# A final [all] applies the firmware setting even after a model-specific filter.
+newline = b"\r\n" if b"\r\n" in config else b"\n"
+firmware_setting = newline.join((b"# Smoke Signal kiosk boot", b"[all]", b"disable_splash=1", b""))
+if not config.endswith(firmware_setting):
+    updated_config = config.rstrip(b"\r\n") + newline * 2 + firmware_setting
+    replace_if_changed(config_path, config, updated_config)
+
+# Remove the exact Plymouth splash flag while preserving quiet and other boot settings.
+updated_cmdline = re.sub(rb"(?<!\S)splash(?!\S)[ \t]*", b"", cmdline)
+replace_if_changed(cmdline_path, cmdline, updated_cmdline)
+PY
+
 printf 'LAN URL: https://%s/\nPublic root certificate: %s\nDesktop token file: %s\n' "$hostname" "$root_export" "$token_file"
 if $reboot; then
     printf 'Setup passed. Rebooting into the kiosk.\n'
