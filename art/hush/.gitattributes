@@ -1,0 +1,6 @@
+# Preserve byte-for-byte review fixtures and checker fingerprints across platforms.
+*.json -text
+*.py -text
+*.blend binary
+*.mp4 binary
+*.png binary

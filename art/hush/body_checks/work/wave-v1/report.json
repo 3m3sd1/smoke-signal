@@ -1,0 +1,133 @@
+{
+  "schema": 1,
+  "binding": null,
+  "checker": {
+    "gate": "3260f9f8c50e312a211e3c5328f40899726da24c1614db628159ef6218f630da",
+    "capture": "8ad5e981bfdd3da90ea9a5559538b70e233ba7b309a90cd7fa19f86b05d23a99",
+    "arms": "3116d4676f3e15cb9ec4d153faca4f1dd2e2cb0ec310a55d9778d4b660c4632d",
+    "lower": "4f7de1664c9fba0aea383a72d19610453762916de713e7c7b4ace45efdcd1cf3",
+    "upper": "3465a6b5a39017de3b6dad91316962036271c8cbb2d835aae1c77fc7e8e8479a",
+    "report": "6be7809ff2eacdbc4f300ae1960ce5ef7423087177511f4a8c7ac106088b5008",
+    "run": "8d74c1a134459138ac8f034e32496840f290999d0eea52d653a66ca90b5752a4",
+    "speed": "7ef10d73cf0b99ad16956ae0a2a745f9754c83c68cbe304684c6112a4c98ae1b",
+    "profile": "e852963a0f2e1ed2aa60b464f4d7b67ad75cc31f55d8d3e5b9979c7f0501f51b"
+  },
+  "loop": false,
+  "captures": {
+    "reference": "fe15999d29bb54d5fc7ad5e90d546b0dab8ce02bc8fdd85dfd13dcad311426bb",
+    "candidate": "693f05d1772cca46b9f5c13f5de462a84609ba0477109d41995a54812843f229"
+  },
+  "start": 1,
+  "end": 298,
+  "metrics": 542,
+  "findings": [
+    {
+      "metric": "arm.L.cuff_glove_radial_offset",
+      "kind": "change",
+      "peak": 29,
+      "reference": 0.09385003256914902,
+      "candidate": 0.013502873624457368,
+      "threshold": 0.035,
+      "ranges": "1\u201316, 21\u2013136, 262\u2013298"
+    },
+    {
+      "metric": "arm.L.elbow_angle_deg",
+      "kind": "change",
+      "peak": 101,
+      "reference": 152.51200917639537,
+      "candidate": 107.636774911033,
+      "threshold": 15,
+      "ranges": "1\u2013134, 256\u2013298"
+    },
+    {
+      "metric": "arm.L.elbow_z",
+      "kind": "change",
+      "peak": 93,
+      "reference": 2.495823383331299,
+      "candidate": 2.231196165084839,
+      "threshold": 0.05,
+      "ranges": "1\u2013136, 259\u2013298"
+    },
+    {
+      "metric": "arm.L.glove_length",
+      "kind": "change",
+      "peak": 36,
+      "reference": 0.852816860774464,
+      "candidate": 0.7568053792399916,
+      "threshold": 0.0852816860774464,
+      "ranges": "12\u201316, 21\u201327, 33\u201348, 269"
+    },
+    {
+      "metric": "arm.L.wrist_angle_deg",
+      "kind": "change",
+      "peak": 36,
+      "reference": 44.859404284845134,
+      "candidate": 5.406152246716905,
+      "threshold": 18,
+      "ranges": "1\u2013135, 265\u2013298"
+    },
+    {
+      "metric": "arm.L.wrist_z",
+      "kind": "change",
+      "peak": 93,
+      "reference": 2.7261569499969482,
+      "candidate": 2.514225959777832,
+      "threshold": 0.05,
+      "ranges": "1\u2013135, 140, 256\u2013258, 265\u2013298"
+    },
+    {
+      "metric": "upper.collar.intersects.tunic",
+      "kind": "shared risk",
+      "peak": 1,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "1\u2013298"
+    },
+    {
+      "metric": "upper.grip.intersects.hood",
+      "kind": "shared risk",
+      "peak": 181,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "181\u2013247"
+    },
+    {
+      "metric": "upper.guard.intersects.hood",
+      "kind": "shared risk",
+      "peak": 182,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "182\u2013189, 235\u2013245"
+    },
+    {
+      "metric": "upper.hand.L.intersects.tunic",
+      "kind": "shared risk",
+      "peak": 149,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "149\u2013151"
+    },
+    {
+      "metric": "upper.scarf.high.intersects.hood",
+      "kind": "shared risk",
+      "peak": 1,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "1\u201381, 108\u2013163, 256\u2013298"
+    },
+    {
+      "metric": "upper.tip.intersects.hood",
+      "kind": "shared risk",
+      "peak": 185,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "185\u2013188, 204\u2013244"
+    }
+  ]
+}

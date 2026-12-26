@@ -1,0 +1,411 @@
+{
+  "schema": 1,
+  "binding": null,
+  "checker": {
+    "gate": "e245b61f1e003a0d6c982456678f7b881576251dbc43173b9ce0dd9834cec409",
+    "capture": "871ce4a5870628eeec8969730fd21fc0342031219a28cb0c2bc1c41b0d55acb6",
+    "arms": "5ef7cbf5210d632843586e27b6611716439736e836b0b937c885eabf36ac5f7d",
+    "lower": "4f7de1664c9fba0aea383a72d19610453762916de713e7c7b4ace45efdcd1cf3",
+    "upper": "3465a6b5a39017de3b6dad91316962036271c8cbb2d835aae1c77fc7e8e8479a",
+    "report": "5cd03c3b8b4cf5492a55733342e42cfddcd387c868d968b43bb36945f544af48",
+    "run": "7148ae820684bc967c5d17013e6d5370a1bae03c53827b47395db3e6f86b338f",
+    "profile": "cac014d19504af03c14af8465a1d8a593ec9f7eba46fc93da9b155f1bd2cbc3e"
+  },
+  "loop": true,
+  "captures": {
+    "reference": "274afd561ece5fdbf6427e4e24c94eeb9d33e35344c45db2f63d3ff6459a7ec4",
+    "candidate": "525bc8a0f7b2c1da9ddf03a3cb0ac4a46291544f261e2f4e1da881d564a79ab4"
+  },
+  "start": 1,
+  "end": 298,
+  "metrics": 538,
+  "findings": [
+    {
+      "metric": "arm.L.armhole_elbow_span",
+      "kind": "change",
+      "peak": 198,
+      "reference": 1.4135348513897381,
+      "candidate": 0.5251740411468342,
+      "threshold": 0.16962418216676856,
+      "ranges": "166\u2013169, 172\u2013203"
+    },
+    {
+      "metric": "arm.L.cuff_sleeve_offset",
+      "kind": "change",
+      "peak": 202,
+      "reference": 0.08041021487764058,
+      "candidate": 0.043189081674772166,
+      "threshold": 0.035,
+      "ranges": "202"
+    },
+    {
+      "metric": "arm.L.elbow_angle_deg",
+      "kind": "change",
+      "peak": 167,
+      "reference": 107.36447353824491,
+      "candidate": 70.41219409788991,
+      "threshold": 15,
+      "ranges": "165\u2013170, 174\u2013179, 188\u2013189, 194\u2013200"
+    },
+    {
+      "metric": "arm.L.glove_depth",
+      "kind": "step",
+      "peak": 177,
+      "reference": 3.772433999627012e-07,
+      "candidate": 0.060389092075026185,
+      "threshold": 0.05387610809098958,
+      "ranges": "177\u2013178"
+    },
+    {
+      "metric": "arm.L.glove_length",
+      "kind": "change",
+      "peak": 176,
+      "reference": 0.8057768720798237,
+      "candidate": 0.6493295473611338,
+      "threshold": 0.08057768720798238,
+      "ranges": "167\u2013196"
+    },
+    {
+      "metric": "arm.L.glove_surface_area",
+      "kind": "step",
+      "peak": 177,
+      "reference": -1.239566248534274e-06,
+      "candidate": 0.23520663432759448,
+      "threshold": 0.19120769091895645,
+      "ranges": "177\u2013178"
+    },
+    {
+      "metric": "arm.L.glove_volume",
+      "kind": "change",
+      "peak": 176,
+      "reference": 0.11739827031910666,
+      "candidate": 0.09668231167203684,
+      "threshold": 0.018783723251057066,
+      "ranges": "176, 178"
+    },
+    {
+      "metric": "arm.L.glove_volume",
+      "kind": "step",
+      "peak": 177,
+      "reference": 1.7653185374610914e-07,
+      "candidate": 0.031176359231965878,
+      "threshold": 0.018783751496153665,
+      "ranges": "177\u2013178"
+    },
+    {
+      "metric": "arm.L.glove_width",
+      "kind": "step",
+      "peak": 177,
+      "reference": 3.686024988569514e-07,
+      "candidate": 0.06250023399455662,
+      "threshold": 0.05420499055388439,
+      "ranges": "177\u2013178"
+    },
+    {
+      "metric": "arm.L.knuckle_crown_radius",
+      "kind": "change",
+      "peak": 177,
+      "reference": 0.14675901699477062,
+      "candidate": 0.18098539213997036,
+      "threshold": 0.022013852549215594,
+      "ranges": "168\u2013173, 177, 182\u2013192"
+    },
+    {
+      "metric": "arm.L.shoulder_offset",
+      "kind": "change",
+      "peak": 199,
+      "reference": 1.2590205336933464,
+      "candidate": 0.21705230847715357,
+      "threshold": 0.18885308005400195,
+      "ranges": "167\u2013168, 171\u2013205"
+    },
+    {
+      "metric": "arm.L.sleeve_50_area",
+      "kind": "change",
+      "peak": 182,
+      "reference": 0.1379888322587743,
+      "candidate": 0.2367176104326888,
+      "threshold": 0.02207821316140389,
+      "ranges": "167\u2013204"
+    },
+    {
+      "metric": "arm.L.sleeve_50_aspect",
+      "kind": "change",
+      "peak": 176,
+      "reference": 1.0870799548244086,
+      "candidate": 1.5054206581445777,
+      "threshold": 0.19567439186839353,
+      "ranges": "166\u2013169, 174\u2013181, 185\u2013195"
+    },
+    {
+      "metric": "arm.L.sleeve_50_fallback",
+      "kind": "change",
+      "peak": 174,
+      "reference": 1.0,
+      "candidate": 0.0,
+      "threshold": 0.5,
+      "ranges": "174\u2013181, 185\u2013202"
+    },
+    {
+      "metric": "arm.L.sleeve_50_fallback",
+      "kind": "reversal",
+      "peak": 200,
+      "reference": -1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "200"
+    },
+    {
+      "metric": "arm.L.sleeve_50_width",
+      "kind": "change",
+      "peak": 201,
+      "reference": 0.35010058200612754,
+      "candidate": 0.46751449491293917,
+      "threshold": 0.04901408148085786,
+      "ranges": "169\u2013173, 182\u2013184, 196\u2013198, 200\u2013202, 204"
+    },
+    {
+      "metric": "arm.L.sleeve_80_area",
+      "kind": "change",
+      "peak": 184,
+      "reference": 0.1397817990138162,
+      "candidate": 0.2623291078534829,
+      "threshold": 0.022365087842210595,
+      "ranges": "164\u2013165, 168\u2013197, 202\u2013204"
+    },
+    {
+      "metric": "arm.L.sleeve_80_area",
+      "kind": "step",
+      "peak": 168,
+      "reference": 0.003789027234942094,
+      "candidate": 0.08185524001204325,
+      "threshold": 0.02541554654385542,
+      "ranges": "164, 168, 193"
+    },
+    {
+      "metric": "arm.L.sleeve_80_aspect",
+      "kind": "change",
+      "peak": 193,
+      "reference": 1.0684297689640339,
+      "candidate": 1.5375858550105705,
+      "threshold": 0.1923173584135261,
+      "ranges": "164\u2013167, 169\u2013196, 198\u2013199"
+    },
+    {
+      "metric": "arm.L.sleeve_80_fallback",
+      "kind": "change",
+      "peak": 168,
+      "reference": 0.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "168\u2013192"
+    },
+    {
+      "metric": "arm.L.sleeve_80_fallback",
+      "kind": "step",
+      "peak": 168,
+      "reference": 0.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "168, 193"
+    },
+    {
+      "metric": "arm.L.sleeve_80_width",
+      "kind": "change",
+      "peak": 165,
+      "reference": 0.4397089124897232,
+      "candidate": 0.3379288491369688,
+      "threshold": 0.06155924774856126,
+      "ranges": "164\u2013166, 168, 170, 172\u2013192, 203"
+    },
+    {
+      "metric": "arm.L.sleeve_80_width",
+      "kind": "step",
+      "peak": 164,
+      "reference": -0.0012104310532494167,
+      "candidate": -0.07284002932059153,
+      "threshold": 0.06210868757265879,
+      "ranges": "164"
+    },
+    {
+      "metric": "arm.L.sleeve_80_width",
+      "kind": "reversal",
+      "peak": 168,
+      "reference": -0.012842882110617682,
+      "candidate": 0.09766401745812603,
+      "threshold": 0.05860562067935892,
+      "ranges": "168"
+    },
+    {
+      "metric": "arm.L.thumb_tip_radius",
+      "kind": "change",
+      "peak": 176,
+      "reference": 0.06600988236537017,
+      "candidate": 0.054854730731210194,
+      "threshold": 0.009901482354805525,
+      "ranges": "175\u2013176, 178\u2013179"
+    },
+    {
+      "metric": "arm.L.wrist_angle_deg",
+      "kind": "change",
+      "peak": 176,
+      "reference": 21.298177545500806,
+      "candidate": 3.1762215659848485e-05,
+      "threshold": 18,
+      "ranges": "170\u2013186"
+    },
+    {
+      "metric": "rig.Elbow.L.turn_deg",
+      "kind": "change",
+      "peak": 171,
+      "reference": 17.90358479300444,
+      "candidate": 1.9077619037825524,
+      "threshold": 15,
+      "ranges": "170\u2013171"
+    },
+    {
+      "metric": "rig.Hand.L.length_ratio",
+      "kind": "change",
+      "peak": 176,
+      "reference": 1.0000000535838316,
+      "candidate": 0.8949998846583005,
+      "threshold": 0.025,
+      "ranges": "167\u2013176, 178\u2013196"
+    },
+    {
+      "metric": "rig.Hand.L.length_ratio",
+      "kind": "step",
+      "peak": 177,
+      "reference": 4.843176459878862e-08,
+      "candidate": 0.10500023520487822,
+      "threshold": 0.025,
+      "ranges": "177\u2013178"
+    },
+    {
+      "metric": "rig.Hand.L.rest_scale_error",
+      "kind": "change",
+      "peak": 176,
+      "reference": 1.1920928955078125e-07,
+      "candidate": 0.10499995946884155,
+      "threshold": 0.025,
+      "ranges": "167\u2013176, 178\u2013196"
+    },
+    {
+      "metric": "rig.Hand.L.rest_scale_error",
+      "kind": "new risk",
+      "peak": 176,
+      "reference": 1.1920928955078125e-07,
+      "candidate": 0.10499995946884155,
+      "threshold": 0.05,
+      "ranges": "173\u2013176, 178\u2013188"
+    },
+    {
+      "metric": "rig.Hand.L.rest_scale_error",
+      "kind": "step",
+      "peak": 177,
+      "reference": 0.0,
+      "candidate": -0.104999840259552,
+      "threshold": 0.025,
+      "ranges": "177\u2013178"
+    },
+    {
+      "metric": "rig.Shoulder.L.socket",
+      "kind": "shared risk",
+      "peak": 167,
+      "reference": 0.6870240394745508,
+      "candidate": 0.8169796951145024,
+      "threshold": 0.344,
+      "ranges": "1\u2013196, 256\u2013298"
+    },
+    {
+      "metric": "rig.Shoulder.L.socket",
+      "kind": "change",
+      "peak": 199,
+      "reference": 1.259020562854669,
+      "candidate": 0.2170523127242911,
+      "threshold": 0.05,
+      "ranges": "165\u2013168, 170\u2013205"
+    },
+    {
+      "metric": "rig.Shoulder.L.socket",
+      "kind": "reversal",
+      "peak": 170,
+      "reference": 0.0910612003175898,
+      "candidate": -0.01931554738299135,
+      "threshold": 0.05,
+      "ranges": "169\u2013170, 173\u2013174, 195\u2013198"
+    },
+    {
+      "metric": "rig.Shoulder.L.socket",
+      "kind": "step",
+      "peak": 194,
+      "reference": 0.004462873583162885,
+      "candidate": -0.0641862322665408,
+      "threshold": 0.05,
+      "ranges": "193\u2013194"
+    },
+    {
+      "metric": "upper.collar.intersects.tunic",
+      "kind": "change",
+      "peak": 176,
+      "reference": 0.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "176\u2013178"
+    },
+    {
+      "metric": "upper.collar.intersects.tunic",
+      "kind": "new risk",
+      "peak": 176,
+      "reference": 0.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "176\u2013178"
+    },
+    {
+      "metric": "upper.collar.intersects.tunic",
+      "kind": "step",
+      "peak": 176,
+      "reference": 0.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "176, 179"
+    },
+    {
+      "metric": "upper.grip.intersects.hood",
+      "kind": "shared risk",
+      "peak": 181,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "181\u2013247"
+    },
+    {
+      "metric": "upper.guard.intersects.hood",
+      "kind": "shared risk",
+      "peak": 182,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "182\u2013189, 235\u2013245"
+    },
+    {
+      "metric": "upper.scarf.high.intersects.hood",
+      "kind": "shared risk",
+      "peak": 1,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "1\u201381, 108\u2013164, 256\u2013298"
+    },
+    {
+      "metric": "upper.tip.intersects.hood",
+      "kind": "shared risk",
+      "peak": 185,
+      "reference": 1.0,
+      "candidate": 1.0,
+      "threshold": 0.5,
+      "ranges": "185\u2013188, 204\u2013244"
+    }
+  ]
+}

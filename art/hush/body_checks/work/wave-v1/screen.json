@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "status": "pass",
+  "candidate_sha256": "e2b2c0738e1e00aec7c708c313cb59e2fef3334af9acee71a81452162a892eca",
+  "capture_sha256": "693f05d1772cca46b9f5c13f5de462a84609ba0477109d41995a54812843f229",
+  "capture": "candidate.json",
+  "checker": {
+    "screen": "4627e0c68b3efcf7abf2d64b269f640d685622398529c1c4abe7f0617be46d95",
+    "gate": "3260f9f8c50e312a211e3c5328f40899726da24c1614db628159ef6218f630da",
+    "capture": "8ad5e981bfdd3da90ea9a5559538b70e233ba7b309a90cd7fa19f86b05d23a99",
+    "arms": "3116d4676f3e15cb9ec4d153faca4f1dd2e2cb0ec310a55d9778d4b660c4632d",
+    "lower": "4f7de1664c9fba0aea383a72d19610453762916de713e7c7b4ace45efdcd1cf3",
+    "upper": "3465a6b5a39017de3b6dad91316962036271c8cbb2d835aae1c77fc7e8e8479a",
+    "report": "6be7809ff2eacdbc4f300ae1960ce5ef7423087177511f4a8c7ac106088b5008",
+    "run": "8d74c1a134459138ac8f034e32496840f290999d0eea52d653a66ca90b5752a4",
+    "speed": "7ef10d73cf0b99ad16956ae0a2a745f9754c83c68cbe304684c6112a4c98ae1b",
+    "profile": "e852963a0f2e1ed2aa60b464f4d7b67ad75cc31f55d8d3e5b9979c7f0501f51b"
+  },
+  "start": 1,
+  "end": 298,
+  "fps": 30.0,
+  "loop": false,
+  "findings": []
+}
