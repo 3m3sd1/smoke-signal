@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>New display: test</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark}
+body{margin:0;height:100vh;display:grid;grid-template-rows:1fr auto;font:15px/1.4 system-ui,sans-serif;background:#161a21;color:#ebf0f7}
+iframe{border:0;width:100%;height:100%;background:#000}
+p{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0;padding:12px}
+button{font:inherit;color:inherit;background:#2a313d;border:1px solid #46505f;border-radius:8px;padding:8px 14px}button[aria-pressed=true]{background:#2f6b4f;border-color:#5aa27e}button:hover{background:#364050}
+span{color:#9aa7b8}
+</style>
+<iframe src="/" title="Display"></iframe>
+<p><span>Pretend:</span>
+<button data-say='[{"state":"working","kind":"input"}]'>You ask something</button>
+<button data-say='[{"state":"attention"}]'>It needs you</button>
+<button data-say='[{"state":"landed","kind":"reply"}]'>It finishes</button>
+<button data-say='[{"state":"quiet"}]'>All quiet</button>
+<button data-say='[{"kind":"celebrate"}]'>Celebrate (Landed stands in)</button>
+<button id="nap">Fall asleep now</button>
+<span>Light:</span><button data-sky="clock" aria-pressed="true">By the clock</button><button data-sky="day" aria-pressed="false">Day</button><button data-sky="night" aria-pressed="false">Night</button>
+<span>Made-up signals only</span></p>
+<script>
+const frame = document.querySelector('iframe');
+document.querySelector('p').onclick = async e => {
+  if (e.target.id === 'nap') return frame.contentWindow.hushNap();
+  const sky = e.target.dataset.sky;
+  if (sky) {
+    frame.contentWindow.hushSetSky(sky);
+    for (const b of document.querySelectorAll('[data-sky]')) b.setAttribute('aria-pressed', b === e.target);
+    return;
+  }
+  for (const d of JSON.parse(e.target.dataset.say || '[]')) await fetch('/do', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(d)});
+};
+</script>
+</html>

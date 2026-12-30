@@ -4,6 +4,7 @@ import argparse
 from base64 import b64decode
 from collections import deque
 from datetime import datetime, timezone
+from email.utils import formatdate
 from functools import lru_cache
 from hashlib import sha256
 from hmac import compare_digest
@@ -14,6 +15,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+from shutil import copyfileobj
 from threading import Lock
 from time import monotonic
 
@@ -36,6 +38,13 @@ SUMMARY_LENGTH_LIMIT = 120
 MARKERS_HEADER_LIMIT = 1024
 DISPLAY = Path(__file__).with_name("display.html")
 REVISION_META = b'<meta name="display-revision" content="%s">'
+HUSH_PATH = re.compile(r"/hush/((?:(?:packs|stills)/)?[a-z0-9][a-z0-9-]*\.(js|json|pack|webp))")
+HUSH_TYPES = {
+    "js": "text/javascript; charset=utf-8",
+    "json": "application/json",
+    "pack": "application/octet-stream",
+    "webp": "image/webp",
+}
 
 
 @lru_cache(maxsize=128)
@@ -279,7 +288,9 @@ class DisplayState:
                     self.signal_log.append(entry)
 
 
-def handler_for(token, display_path):
+def handler_for(token, display_path, hush_path=None):
+    # Hush's clips and player live in a folder beside the display.
+    hush_folder = Path(hush_path or Path(display_path).with_name("hush")).resolve()
     state = DisplayState()
     authorization = ("Bearer " + token).encode()
 
@@ -347,8 +358,43 @@ def handler_for(token, display_path):
                 self.reply(local_app_snapshot())
             elif self.path == "/api/local-apps" and self.is_receiver_loopback():
                 self.reply(state.local_apps_snapshot())
+            elif match := HUSH_PATH.fullmatch(self.path):
+                self.send_hush_file(*match.groups())
             else:
                 self.reply({"error": "Not found"}, 404)
+
+        def send_hush_file(self, name, extension):
+            try:
+                path = (hush_folder / name).resolve(strict=True)
+                if not path.is_relative_to(hush_folder):
+                    raise FileNotFoundError
+                stream = path.open("rb")
+            except OSError:
+                self.reply({"error": "Not found"}, 404)
+                return
+            with stream:
+                details = os.fstat(stream.fileno())
+                # The browser keeps the clips and asks only whether they changed.
+                tag = f'"{details.st_size:x}-{details.st_mtime_ns:x}"'
+                # Chromium ignores tags from HTTP/1.0 servers such as this one, and uses the date.
+                changed_at = formatdate(details.st_mtime, usegmt=True)
+                asked_tag = self.headers.get("If-None-Match")
+                unchanged = asked_tag == tag if asked_tag else self.headers.get("If-Modified-Since") == changed_at
+                self.send_response(304 if unchanged else 200)
+                self.send_header("ETag", tag)
+                self.send_header("Last-Modified", changed_at)
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                if not unchanged:
+                    self.send_header("Content-Type", HUSH_TYPES[extension])
+                    self.send_header("Content-Length", str(details.st_size))
+                self.end_headers()
+                if not unchanged:
+                    try:
+                        copyfileobj(stream, self.wfile, 64 * 1024)
+                    except (ConnectionError, TimeoutError):
+                        # The page was closed or reloaded while a clip was on its way.
+                        self.close_connection = True
 
         def do_POST(self):
             if self.path not in ("/api/update", "/api/local-apps"):

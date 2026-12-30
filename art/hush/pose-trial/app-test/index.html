@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Hush in the app: test</title><link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark}
+body{margin:0;padding:20px;font:15px/1.4 system-ui,sans-serif;background:#161a21;color:#ebf0f7}
+main{max-width:784px;margin:auto}
+[hidden]{display:none!important}
+#stage{position:relative;aspect-ratio:588/448;overflow:hidden;border-radius:10px;background:#1b2a3a}
+#stage>*{position:absolute;inset:0;width:100%;height:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}
+button,select{font:inherit;color:inherit;background:#2a313d;border:1px solid #46505f;border-radius:8px;padding:8px 14px}
+button:hover{background:#364050}button[aria-pressed=true]{background:#2f6b4f;border-color:#5aa27e}
+label{display:flex;gap:6px;align-items:center}
+#now{min-height:1.4em}#small{color:#9aa7b8;font-size:13px}
+</style>
+<main>
+<div id="stage"><img id="night" src="stills/night.webp" alt=""><img id="day" src="stills/day.webp" alt=""><canvas id="view" role="img" aria-label="Hush"></canvas></div>
+<div class="row" id="ask"><button data-ask="quiet">Quiet</button><button data-ask="working">Working</button><button data-ask="attention">Attention</button><button data-ask="landed">Landed</button><button data-ask="sleep">Sleep</button><button data-ask="fly">Fly (only asleep)</button></div>
+<div class="row"><label>Falls asleep after <select id="nap"><option value="20">20 seconds of quiet</option><option value="300" selected>5 minutes of quiet</option><option value="0">never</option></select></label>
+<label>Light <select id="light"><option value="auto">by the clock</option><option value="1">day</option><option value="0">night</option></select></label>
+<label id="real" hidden><input id="follow" type="checkbox"> Follow the real signals</label></div>
+<div id="now" role="status">Loading</div><div id="small"></div>
+</main>
+<script src="hush.js"></script><script src="daylight.js"></script>
+<script>
+const $ = id => document.getElementById(id), NAMES = {quiet: 'Quiet', working: 'Working', attention: 'Attention', landed: 'Landed', sleep: 'Asleep', fly: 'The fly', nod: 'Nodding off', wake: 'Waking up'};
+(async () => {
+  const hush = window.hush = new Hush($('view'), await (await fetch('clips.json', {cache: 'no-cache'})).json());
+  let state = 'quiet', since = performance.now(), napping = false, napAt = 0, wasAsleep = false;
+  const show = () => { const on = napping ? 'sleep' : state; for (const b of $('ask').children) b.setAttribute('aria-pressed', b.dataset.ask === on); };
+  function set(w) {                                       // the four states of the app, plus sleep, which the display decides by itself
+    if (w === 'fly') return hush.ask('fly');
+    napping = w === 'sleep'; if (w !== 'sleep') { state = w; since = performance.now(); } hush.ask(w); show();
+  }
+  $('ask').onclick = e => { const w = e.target.dataset.ask; if (w) { $('follow').checked = false; set(w); } };
+  const light = () => { const p = $('light').value; $('day').style.opacity = p === 'auto' ? daylight(minutesNow(), {day_starts: '07:00', night_starts: '19:00', fade_minutes: 25}) : p; };
+  $('light').onchange = light; light(); setInterval(light, 5000);
+  fetch('state').then(r => { $('real').hidden = !r.ok; }).catch(() => {});       // offered only when a receiver answers on this PC
+  let last = null, stream = null, reply = 0, note = '';
+  setInterval(async () => {
+    if (!$('follow').checked) { last = null; note = ''; return; }
+    try {
+      const r = await fetch('state', {cache: 'no-store'}); if (!r.ok) throw 0; const d = await r.json(), newest = Math.max(0, ...d.replies);
+      if (!$('follow').checked) return;
+      note = `Real state: ${d.state}.`;
+      if (d.state !== last) set(d.state); else if (d.state === 'landed' && d.stream === stream && newest > reply) set('landed');
+      last = d.state; stream = d.stream; reply = newest;
+    } catch { note = 'The receiver on this PC is not answering.'; }
+  }, 1200);
+  setInterval(() => {
+    const s = hush.s; if (!s) return; const t = performance.now(), after = +$('nap').value * 1000, awake = state === 'quiet' || state === 'landed';
+    if (after && awake && !napping && t - since > after) { napping = true; hush.ask('sleep'); show(); }
+    const asleep = s.clip === 'sleep'; if (asleep && !wasAsleep) napAt = t; wasAsleep = asleep || s.clip === 'fly';
+    if (asleep && t - napAt > 60000) { napAt = t; hush.ask('fly'); }             // the fly comes by about once a minute
+    const m = s.clip.match(/^(?:(\w+)-)?(\w+)-\d{3}$/), what = m ? (m[1] && m[2] !== 'landed' ? `${NAMES[m[1]]} to ${NAMES[m[2]]}` : NAMES[m[2]]) : NAMES[s.clip];
+    const loaded = Object.keys(hush.packs).length, all = Object.keys(hush.info.clips).length, n = hush.stats;
+    $('now').textContent = loaded < all ? `Loading the clips, ${loaded} of ${all}` : `Now: ${what}. ${note}`;
+    $('small').textContent = `${s.clip} ${s.frame}${s.gust ? `, petals ${s.gust.frame}` : ''}. ${n.ticks} pictures shown, ${n.held} waits, ${n.skipped} skipped`;
+  }, 250);
+  show(); await hush.start();
+})().catch(e => { $('now').textContent = 'Failed: ' + e.message; });
+</script>
+</html>

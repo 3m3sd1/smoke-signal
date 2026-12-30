@@ -1,0 +1,210 @@
+{
+ "full speed": {
+  "load": 4.649,
+  "held": 0,
+  "skipped": 0,
+  "loop_ms": 153,
+  "last": "attention",
+  "parts": [
+   {
+    "ask": "quiet",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 46,
+    "over_100ms": 0
+   },
+   {
+    "ask": "working",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 56,
+    "over_100ms": 0
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 51,
+    "over_100ms": 0
+   },
+   {
+    "ask": "landed",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 35,
+    "over_100ms": 0
+   },
+   {
+    "ask": "sleep",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 42,
+    "over_100ms": 0
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 36,
+    "over_100ms": 0
+   }
+  ],
+  "share": 1.12
+ },
+ "about a Pi 4": {
+  "load": 19.613,
+  "held": 49,
+  "skipped": 14,
+  "loop_ms": 340,
+  "last": "attention",
+  "parts": [
+   {
+    "ask": "quiet",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 65,
+    "over_100ms": 0
+   },
+   {
+    "ask": "working",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 51,
+    "over_100ms": 0
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 29.9,
+    "speed": 1,
+    "longest_ms": 51,
+    "over_100ms": 0
+   },
+   {
+    "ask": "landed",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 49,
+    "over_100ms": 0
+   },
+   {
+    "ask": "sleep",
+    "shown_per_s": 29.8,
+    "speed": 0.99,
+    "longest_ms": 113,
+    "over_100ms": 1
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 27.7,
+    "speed": 0.94,
+    "longest_ms": 129,
+    "over_100ms": 3
+   }
+  ],
+  "share": 0.55
+ },
+ "about half a Pi 4": {
+  "load": 103.438,
+  "held": 1635,
+  "skipped": 215,
+  "loop_ms": 702,
+  "last": "attention",
+  "parts": [
+   {
+    "ask": "quiet",
+    "shown_per_s": 25,
+    "speed": 0.86,
+    "longest_ms": 99,
+    "over_100ms": 0
+   },
+   {
+    "ask": "working",
+    "shown_per_s": 25.3,
+    "speed": 0.9,
+    "longest_ms": 145,
+    "over_100ms": 4
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 25.6,
+    "speed": 0.92,
+    "longest_ms": 127,
+    "over_100ms": 3
+   },
+   {
+    "ask": "landed",
+    "shown_per_s": 27.1,
+    "speed": 0.92,
+    "longest_ms": 130,
+    "over_100ms": 3
+   },
+   {
+    "ask": "sleep",
+    "shown_per_s": 25.1,
+    "speed": 0.89,
+    "longest_ms": 194,
+    "over_100ms": 21
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 9.9,
+    "speed": 0.42,
+    "longest_ms": 1903,
+    "over_100ms": 20
+   }
+  ],
+  "share": 0.28
+ },
+ "about a Pi 4, with this PC's graphics card": {
+  "load": 19.677,
+  "held": 28,
+  "skipped": 13,
+  "loop_ms": 320,
+  "last": "attention",
+  "parts": [
+   {
+    "ask": "quiet",
+    "shown_per_s": 29.9,
+    "speed": 1,
+    "longest_ms": 50,
+    "over_100ms": 0
+   },
+   {
+    "ask": "working",
+    "shown_per_s": 29.9,
+    "speed": 1,
+    "longest_ms": 66,
+    "over_100ms": 0
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 30,
+    "speed": 1,
+    "longest_ms": 49,
+    "over_100ms": 0
+   },
+   {
+    "ask": "landed",
+    "shown_per_s": 29.6,
+    "speed": 1,
+    "longest_ms": 116,
+    "over_100ms": 1
+   },
+   {
+    "ask": "sleep",
+    "shown_per_s": 29.3,
+    "speed": 1,
+    "longest_ms": 97,
+    "over_100ms": 0
+   },
+   {
+    "ask": "attention",
+    "shown_per_s": 28,
+    "speed": 0.96,
+    "longest_ms": 113,
+    "over_100ms": 1
+   }
+  ],
+  "share": 0.51
+ }
+}
