@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="display-revision" content="">
-<title>Smoke Signal · Hush</title>
+<title>Smoke Signal · Nobi</title>
 <!-- Keep the first paint black until the display stylesheet is available. -->
 <style>html{background:#000;color-scheme:dark}body{visibility:hidden}</style>
 <body>
@@ -13,9 +13,9 @@
     <img class="profile-avatar" alt="" hidden>
     <bdi class="profile-name" hidden></bdi>
   </div>
-  <section class="unit" data-state="working" data-motion="on" aria-label="Hush public status display">
+  <section class="unit" data-state="working" data-motion="on" aria-label="Nobi public status display">
     <header class="bezel">
-      <strong>HUSH</strong>
+      <strong>NOBI</strong>
       <time class="bezel-clock"></time>
       <span class="vents" aria-hidden="true"></span><span class="pilot" aria-hidden="true"></span>
       <button class="language-toggle" type="button" aria-label="English" aria-pressed="false" title="Glyphy · Switch to English" hidden>
@@ -24,39 +24,11 @@
     </header>
     <div class="tube">
       <div class="portrait" aria-hidden="true">
-        <div class="scenery">
-          <i class="moon"></i><i class="ridge distant"></i><i class="ridge near"></i>
-          <div class="sakura"><i class="twig"></i><i class="twig"></i><i class="bloom"></i><i class="bloom"></i><i class="bloom"></i><i class="bloom"></i><i class="bloom"></i></div>
-        </div>
-        <div class="ninja">
-          <div class="katana-mount back-mount"><div class="sheath-rig"><span class="sheath"></span></div><span class="sword-arm"></span></div>
-          <div class="scarf-tail"></div>
-          <i class="dance-foot left" data-prop="dance"></i><i class="dance-foot right" data-prop="dance"></i>
-          <div class="body"><span class="strap"></span><span class="satchel"></span></div>
-          <span class="nap-arm" data-prop="nap"></span>
-          <div class="hood">
-            <span class="seam"></span>
-            <div class="opening"><i class="eye left"></i><i class="eye right"></i><i class="blush left"></i><i class="blush right"></i></div>
-            <span class="mask"><i class="stitch"></i></span>
-          </div>
-          <div class="note"><span>!</span></div><div class="hand"></div>
-          <i class="dance-arm left" data-prop="dance"></i><i class="dance-arm right" data-prop="dance"></i>
-          <div class="katana-mount sword-mount"><div class="katana-sword"><span class="katana-blade"></span><span class="grip"></span><span class="guard"></span><span class="sword-hand"></span></div></div>
-        </div>
-        <div class="workbench" data-prop="bench"><span class="desk-leg"></span></div>
-        <span class="paper-slip" data-prop="typing"></span>
-        <div class="stamp" data-prop="typing"><i class="stamp-grip"></i><i class="stamp-base"></i><i class="stamp-hand"></i></div>
-        <div class="flying-glyphs" data-prop="typing"></div>
+        <img class="hush-sky" src="/hush/stills/night.webp" alt=""><img class="hush-sky hush-day" src="/hush/stills/day.webp" alt="">
         <div class="fireworks" data-prop="fireworks"><i></i><i></i><i></i></div>
-        <div class="dance-callouts" data-prop="dance">
-          <span>Hush <i>♪</i></span><span>hush <i>♫</i></span><span>baby! <i>♪</i></span>
-        </div>
-        <span class="sleep" data-prop="nap">zZ</span>
-        <div class="scroll" data-prop="scroll"><i class="scroll-paper"></i><i class="scroll-hand"></i></div>
-        <div class="fly" data-prop="fly"><i></i><i></i></div>
-        <svg class="slash-trace" data-prop="fly" viewBox="0 0 260 200"><path d="M178 7 Q96 7 37 32 Q10 52 5 102 Q-3 155 8 198" pathLength="100"/></svg>
-        <span class="cut-glint" data-prop="fly"></span>
-        <div class="fly-flecks" data-prop="fly"><i></i><i></i></div>
+        <canvas class="hush-view"></canvas>
+        <div class="stamp" data-prop="typing"></div>
+        <div class="flying-glyphs" data-prop="typing"></div>
       </div>
       <div class="readout">
         <div class="readout-heading" aria-live="polite"><h2>On a mission</h2><p>Following a lead.</p></div>
@@ -790,7 +762,15 @@
   #hush-terminal [data-motion="off"] .tube::before { display:none; }
   #hush-terminal [data-state][data-motion="off"] .tube::after,
   #hush-terminal [data-state][data-motion="off"] :is(.ninja,.hood,.eye,.note,.hand) { animation:none;transition:none; }
+  /* new Hush */
+  #hush-terminal .portrait > :is(.hush-sky,.hush-view) { position:absolute;inset:0;width:100%;height:100%;object-fit:cover; }
+  #hush-terminal .hush-day { opacity:0; }
+  #hush-terminal .hush-view { z-index:2; }
+  #hush-terminal .stamp { opacity:0; }
+  #hush-terminal [data-celebration="on"] .fireworks { display:block; }
+  #hush-terminal [data-motion="on"][data-celebration="on"] .fireworks i { animation:hush-burst 1.15s ease-out var(--delay,0s) both; }
 </style>
+<script>window.HUSH_BASE = "/hush/";</script><script src="/hush/hush.js"></script><script src="/hush/daylight.js"></script>
 <script>
 (() => {
   const root = document.getElementById('hush-terminal');
@@ -879,7 +859,60 @@
     for (const [index,row] of Array.from(signalList.children).entries()) row.hidden = index >= capacity;
   }
   new ResizeObserver(fitSignals).observe(signalList);
-  const ninja = root.querySelector('.ninja');
+  // He chooses his own moment to move; the display only says what is wanted.
+  const hushLight = root.querySelector('.hush-day');
+  const napAfter = 5 * 60 * 1000;
+  const flyEvery = 60 * 1000;
+  let hush = null;
+  let hushWant = 'quiet';
+  let hushSince = performance.now();
+  let hushNapping = false;
+  let hushAsleepAt = null;
+  let hushSky = 'clock';
+  window.hushSetSky = sky => { hushSky = sky; hushTick(); };       // clock | day | night
+  function hushShow(pose) {
+    hushWant = pose;
+    hushSince = performance.now();
+    hushNapping = false;
+    hush?.ask(pose);
+  }
+  function hushParty() {
+    // One cheer at a time: a state change and its reply arrive together.
+    if (!hush?.s || !hush.ready || hush.s.party || hush.s.clip.startsWith('quiet-landed')) return;
+    hushSince = performance.now();
+    if (hushNapping) { hushNapping = false; hush.ask('quiet'); }
+    hush.ask('party');
+  }
+  function hushTick() {
+    const now = performance.now();
+    if (hush?.s) {
+      if (!hushNapping && ['quiet','landed'].includes(hushWant) && now - hushSince > napAfter) {
+        hushNapping = true;
+        hush.ask('sleep');
+      }
+      if (hush.s.scene !== 'sleep') hushAsleepAt = null;
+      else if (hushAsleepAt === null) hushAsleepAt = now;
+      else if (hush.s.clip === 'sleep' && now - hushAsleepAt > flyEvery) {
+        hushAsleepAt = now;
+        hush.ask('fly');
+      }
+    }
+    hushLight.style.opacity = {day:1,night:0}[hushSky] ?? daylight(minutesNow(),{day_starts:'07:00',night_starts:'19:00',fade_minutes:25});
+  }
+  window.setInterval(hushTick,1000);
+  window.hushNap = () => { hushSince = -Infinity; hushTick(); };       // test page only
+  hushTick();
+  (async () => {
+    const info = await (await fetch('/hush/clips.json',{cache:'no-cache'})).json();
+    hush = window.hush = new Hush(root.querySelector('.hush-view'),info);
+    hush.onframe = s => {
+      if (s.clip.startsWith('quiet-landed') && s.frame === 44) burst();
+    };
+    const wanted = hushWant;
+    const ready = hush.start();
+    hush.ask(wanted);
+    await ready;
+  })().catch(error => console.error('Nobi could not start',error));
   const stamp = root.querySelector('.stamp');
   const flight = root.querySelector('.flying-glyphs');
   const fireworks = root.querySelector('.fireworks');
@@ -1125,6 +1158,13 @@
   }
 
   function celebrate() {
+    hushParty();
+  }
+
+  let burstTimer;
+  function burst() {
+    window.clearTimeout(burstTimer);
+    burstTimer = window.setTimeout(() => delete unit.dataset.celebration,2500);
     unit.dataset.celebration = 'on';
     fireworks.replaceChildren(...Array.from({length:3},() => document.createElement('i')));
   }
@@ -1143,9 +1183,7 @@
     }
     if (danceRequested && (!preferStamp || !pendingSignals.length)) {
       danceRequested = false;
-      sceneBusy = true;
-      unit.dataset.dance = 'active';
-      return;
+      hushParty();                       // stand-in: no Celebrate animation has been made yet
     }
     if (!pendingSignals.length) return;
     sceneBusy = true;
@@ -1189,9 +1227,6 @@
     stamp.addEventListener(type,event => {
       if (event.animationName === 'hush-stamp') finishStamp();
     });
-    ninja.addEventListener(type,event => {
-      if (event.animationName === 'hush-dance') finishDance();
-    });
   }
   document.addEventListener('visibilitychange',() => {
     unit.toggleAttribute('data-scene-paused',document.hidden);
@@ -1210,8 +1245,7 @@
     unit.dataset.state = pose;
     [title.textContent,detail.textContent] = moods[pose];
     restartIdle();
-    if (pose === 'landed') celebrate();
-    else delete unit.dataset.celebration;
+    hushShow(pose);
   }
   let stream = null;
   let latestLogSequence = 0;
