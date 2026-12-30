@@ -192,7 +192,6 @@ download=$(mktemp -d)
 trap 'rm -rf -- "$download"' EXIT
 env GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     git -C "$download" clone --bare --depth=1 --single-branch --branch main -- "$repository" source
-git -C "$download/source" archive -o "$download/main.tar" HEAD
 mkdir -p -- "$release_dir"
 rm -rf --one-file-system -- "$slot"
 mkdir -- "$slot"
