@@ -4,7 +4,7 @@ Smoke Signal turns a spare monitor into a retro status display for your workstat
 
 ## Live display demo
 
-![16:9 recording of the Smoke Signal live display and Nobi’s animations](docs/media/smoke-signal-demo.gif)
+![16:9 recording of the Smoke Signal live display and Nobi’s animations](docs/media/nobi-demo.webp)
 
 ### What Nobi does
 
