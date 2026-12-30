@@ -29,7 +29,7 @@ Start with Raspberry Pi OS 64-bit Desktop (Debian 13 Trixie), a network connecti
 installer=$(mktemp) && curl -fsSL -H 'Cache-Control: no-cache' https://raw.githubusercontent.com/3m3sd1/smoke-signal/main/tools/setup-pi.sh -o "$installer" && sudo bash "$installer" --latest --reboot
 ```
 
-Use the same command for updates. It fetches the latest receiver and display from GitHub into a managed release directory inside the Smoke Signal folder, leaving any local edits in place. It reuses your display token and configured HTTPS hostname. To rename the receiver, pass the new hostname before `--reboot`.
+Use the same command for updates. It fetches the latest receiver and display from GitHub into a managed release directory inside the Smoke Signal folder, leaving any local edits in place. It reuses your display token and configured HTTPS hostname. To rename the receiver, pass the new hostname before `--reboot`. Update the Windows client at the same time. An older client still works, but its signals have no logos.
 
 The installer uses the existing checkout or clones Smoke Signal into `~/smoke-signal`. It installs the receiver and Caddy services, disables the firmware rainbow and Raspberry Pi OS boot splashes, and enables automatic login to the kiosk session. The session shows a black background while Chromium starts. Press **Alt+F4** to return to the login screen, where you can select the normal desktop. The kiosk uses a dedicated Chromium profile without a keyring prompt and hides the pointer after five seconds of inactivity. Move the mouse to bring it back. The installer selects 1080p when an active HDMI display offers that mode. It checks the receiver and its HTTPS endpoint before rebooting. Omit `--reboot` to reboot later.
 
@@ -47,7 +47,7 @@ The installer prints the paths to both files before rebooting. By default they a
 
 3. Point the chosen hostname to the Pi’s LAN IP using local DNS or the Windows `hosts` file. Open `https://hush.home.arpa/` (or your chosen hostname) and check that it loads without a certificate warning. Use that HTTPS address as the receiver URL in Smoke Signal and select **Connect**.
 
-The Pi kiosk opens the local display, where English excerpts and the Windows app strip can appear. The LAN HTTPS view shows signal categories and supported app markers.
+The Pi kiosk opens the local display, where English excerpts and the Windows app strip can appear. The LAN HTTPS view shows signal categories, app names and logos.
 
 ### Manual Pi setup
 
@@ -126,7 +126,7 @@ The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\
 | Five minutes since the last work ended | Quiet |
 | Manual state selection | Selected state, including Needs a nudge |
 
-The Windows client lists visible apps locally. Short excerpts from Codex turns and app adapters travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive signal categories and any supported app marker.
+The Windows client lists visible apps locally. Short excerpts from Codex turns and app adapters travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive signal categories, app names and logos.
 
 The local display shows monochrome icons for open Windows apps and highlights the focused app. When the receiver is on the Pi, the connected Windows client sends the icons and focus marker. App names, window titles, and executable paths stay on Windows. The Pi clears the strip after 30 seconds without a snapshot. When the receiver runs directly on the Windows PC with `python .\pi_server.py --host 127.0.0.1`, it can read open apps locally even while the client is disconnected.
 
@@ -189,7 +189,8 @@ Run `python adapters/claude-code/install.py` to add the adapter to your personal
 1. Open the Smoke Signal Windows client normally and connect it to the receiver.
 2. In Chrome, open `chrome://extensions`. In Edge, open `edge://extensions`. Enable **Developer mode**, choose **Load unpacked**, and select the `adapters/chromium` directory.
 3. Open the extension’s options. Leave the port at `8788` unless you changed it in the client. Paste the value from the Windows workspace’s `adapter.token` file into **Adapter token**, click **Save**, and then click **Test saved connection**.
-4. Visit a site or switch to a tab on a different site. The hostname appears in Signals with the browser icon. Navigation within the same hostname and updates in background tabs do not create new rows.
+4. Visit a site or switch to a tab on a different site. The hostname appears in Signals with the browser’s logo. Navigation within the same hostname and updates in background tabs do not create new rows.
+5. After updating Smoke Signal, click **Reload** on the extension.
 
 The extension sends hostnames directly to the local Windows client. Full URLs, paths, query strings, tab titles, and page content stay in the browser. Incognito browsing is excluded. Site changes create signal rows without starting a tracked operation.
 
