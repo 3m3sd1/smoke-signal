@@ -1,10 +1,21 @@
 # Smoke Signal
 
-Smoke Signal turns a spare monitor into a retro status display for your workstation. It features Hush, an animated ninja character that shows when your coding agents are working, are asking for your input, or have a reply ready. From across the room, you can follow progress at a glance, and your team can get a sense of what you’re working on. It already tracks Codex, browser activity, and PC telemetry, with adapters for adding more apps.
+Smoke Signal turns a spare monitor into a retro status display for your workstation. It features Nobi, an animated ninja character that shows when your coding agents are working, are asking for your input, or have a reply ready. From across the room, you can follow progress at a glance, and your team can get a sense of what you’re working on. It tracks Codex, Claude Code, browser activity, and PC telemetry, with adapters for adding more apps.
 
 ## Live display demo
 
-![16:9 recording of the Smoke Signal live display and Hush’s animations](docs/media/smoke-signal-demo.gif)
+![16:9 recording of the Smoke Signal live display and Nobi’s animations](docs/media/smoke-signal-demo.gif)
+
+### What Nobi does
+
+| Status | Nobi | Shown when |
+| --- | --- | --- |
+| Taking a break | Rests at the desk | No agent is working |
+| On a mission | Writes on a scroll | An agent is working |
+| Calling reinforcements | Raises a hand | An agent needs your decision |
+| Quest complete | Celebrates with a fist pump | The last active agent finishes |
+
+After five minutes without work, Nobi nods off, and slices the odd passing fly without waking up. New work wakes him. The scene follows the receiver’s clock, with day from 7:00 and night from 19:00.
 
 ## Raspberry Pi
 
@@ -94,7 +105,7 @@ The Windows executable bundles Python and Tkinter. If you cloned the source, use
 
 1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
 2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
-3. Leave the app running. **Follow Codex** is the default. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Hush’s dance in the current pose.
+3. Leave the app running. **Follow Codex** is the default and also follows connected app adapters. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Nobi’s celebration with fireworks.
 
 Close or minimize the window to keep Smoke Signal running in the Windows notification area. **Close** shows a message before hiding the window. Double-click the tray icon to restore the window, or right-click it for **Show** and **Exit**. To quit, choose **Exit** from the tray menu or the client window.
 
@@ -110,17 +121,18 @@ The app reads `%CODEX_HOME%\sessions` when configured, otherwise `%USERPROFILE%\
 | A tracked turn contains a user message | Input pulse |
 | A tracked Codex turn emits commentary or makes a tool call | Activity pulse, at most once every 12 seconds from Codex |
 | A Codex turn completes with a reply | Reply pulse. Quest complete appears when the last active turn finishes and holds during the five-minute grace period |
+| An app adapter reports work, a decision or a result | On a mission, Calling reinforcements or Quest complete |
 | Focus settles on a different Windows app | Anonymous Activity pulse |
-| Five minutes since Codex work ended | Quiet |
+| Five minutes since the last work ended | Quiet |
 | Manual state selection | Selected state, including Needs a nudge |
 
-The Windows client lists visible apps locally. Short excerpts from Codex turns travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive signal categories and any supported app marker.
+The Windows client lists visible apps locally. Short excerpts from Codex turns and app adapters travel to the configured receiver with their signals. Excerpts can contain names, paths, and other details from the conversation. The receiver’s own display can show excerpts when opened through `127.0.0.1` or `localhost`. Other browsers receive signal categories and any supported app marker.
 
 The local display shows monochrome icons for open Windows apps and highlights the focused app. When the receiver is on the Pi, the connected Windows client sends the icons and focus marker. App names, window titles, and executable paths stay on Windows. The Pi clears the strip after 30 seconds without a snapshot. When the receiver runs directly on the Windows PC with `python .\pi_server.py --host 127.0.0.1`, it can read open apps locally even while the client is disconnected.
 
 The live display reloads automatically when `display.html` changes. Press **R** in the display to reload it manually.
 
-The live display uses a fixed 1920 × 1080 canvas. The 1920 × 768 Hush panel has a 5:2 aspect ratio and spans the canvas width. The matte cabinet fills the space above and below it. The browser scales the entire canvas to fit the available viewport. The Signals section shows as many complete Input and Reply entries as fit above the app icons. Codex rows show the Codex icon and a direction arrow. Browser site rows show the browser icon. Activity flashes the bars next to the clock.
+The live display uses a fixed 1920 × 1080 canvas. The 1920 × 768 Nobi panel has a 5:2 aspect ratio and spans the canvas width. The matte cabinet fills the space above and below it. The browser scales the entire canvas to fit the available viewport. The Signals section shows as many complete Input and Reply entries as fit above the app icons. Each row shows the logo its adapter sent and a direction arrow. Activity flashes the bars next to the clock.
 
 On the receiver’s own live display, the language button in the center of the top bar switches between Glyphy and English. Glyphy mode also briefly reveals English excerpts from time to time. Each displayed signal has text.
 
@@ -130,14 +142,16 @@ To rebuild the executable on Windows, install `pyinstaller==6.22.3` and `Pillow=
 
 ## App adapters
 
-An app extension, command hook, or helper can send version 1 events to the Windows client. On launch, the client creates or reuses `adapter.token` in the workspace. When you select **Connect**, it starts the adapter listener on Windows loopback. Git ignores both token files.
+An app extension, command hook, or helper can send events to the Windows client. New adapters use version 2, in which every event carries the app’s name and logo. On launch, the client creates or reuses `adapter.token` in the workspace. When you select **Connect**, it starts the adapter listener on Windows loopback. Git ignores both token files.
 
-After connecting, send `POST http://127.0.0.1:8788/events` with `Content-Type: application/json` and `Authorization: Bearer <adapter token>`. Pass `--adapter-port` or `--adapter-token-file` to override the defaults, or use `--no-adapters` to run with only the built-in Codex and Windows integrations. A `202 Accepted` response means the client queued the event. Retry a `503` response with the same event ID.
+After connecting, send `POST http://127.0.0.1:8788/events` with `Content-Type: application/json` and `Authorization: Bearer <adapter token>`. Pass `--adapter-port` or `--adapter-token-file` to override the defaults, or use `--no-adapters` to run with only Codex and Windows app switching. The client runs the [Codex adapter](adapters/codex/adapter.py) itself, so Codex needs no setup. A `202 Accepted` response means the client queued the event. Retry a `503` response with the same event ID.
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "source": "example-editor",
+  "name": "Example Editor",
+  "logo": "<base64 of a 32 × 32 PNG>",
   "event_id": "build-42-finished",
   "kind": "finished",
   "operation_id": "build-42",
@@ -146,10 +160,12 @@ After connecting, send `POST http://127.0.0.1:8788/events` with `Content-Type: a
 }
 ```
 
+- `name` and `logo` are required. The display shows them beside each signal, so a new adapter needs no change to the display. Use a name of up to 40 characters and a 32 × 32 PNG of up to 6,144 base64 characters. Keep the picture in the adapter’s folder, as the [Codex](adapters/codex/logo.png), [Claude Code](adapters/claude-code/logo.png) and [browser](adapters/chromium/logos/) adapters do. The client, receiver and display have no logos of their own. A version 2 event without either gets `400 Bad Request`.
+- Version 1 events, without `name` and `logo`, still work. Their signals show only an arrow. A client from before version 2 answers `400` to the new fields, so an adapter that must support it can retry as version 1.
 - Choose a stable `source` for the integration and a distinct `event_id` for each event. Reuse the ID on retries. `codex` and `windows-focus` are reserved. Use a unique `operation_id` for each operation and include its real event time with a UTC offset. Replace the example timestamp when testing.
 - Send `started`, then `finished` or `cancelled` with the same operation ID. Send `attention` while an operation needs a decision and `started` again when it resumes. An `activity` update with the operation ID keeps a long-running operation current. Inactive operations expire after 30 minutes.
 - Use `input`, `activity`, and `reply` for standalone signals. Provide `text` for a live signal. A `finished` event can include the result text to publish a Reply. External Activity pulses share a 12-second interval.
-- Send a standalone `celebrate` event to play the dance without adding a row to Signals. It uses the normal source, event ID, and timestamp fields. A connected Codex session can trigger it by sending this event to the adapter listener.
+- Send a standalone `celebrate` event to play the celebration without adding a row to Signals. It uses the normal source, event ID, and timestamp fields. A connected Codex session can trigger it by sending this event to the adapter listener.
 - The client combines active operations across adapters and Codex. Manual state selection takes precedence. Adapter text uses the existing excerpt limit and the receiver’s loopback-only English display.
 
 ### Shared Celebrate skill
@@ -157,6 +173,16 @@ After connecting, send `POST http://127.0.0.1:8788/events` with `Content-Type: a
 Click **Install Celebrate skill** in the Windows client to install `celebrate` into `~/.agents/skills`. Compatible agent apps that use this shared library can invoke the same skill. In Codex, type `$celebrate` or select it from the slash menu. Connect the Windows client before invoking it.
 
 The installed settings point to the workspace’s adapter token file and local port. The token itself stays in the workspace. Click **Install Celebrate skill** again if you move the workspace or change the adapter port.
+
+### Claude Code adapter
+
+Run `python adapters/claude-code/install.py` to add the adapter to your personal Claude Code settings (`~/.claude/settings.json`). It covers Claude Code in the terminal and the Code tab of the Claude desktop app, in every project on this PC. Regular Claude chats and cloud sessions are not covered. Run it again with `--remove` to turn it off, or after moving the workspace or Python.
+
+- A message starts work and appears as Input. Tool use keeps it active. A permission prompt or question asks for attention. A finished reply lands and appears as Reply.
+- Stopping or closing a chat ends its work without landing. The client keeps the working pose for its usual five minutes.
+- Each chat counts separately. Work stays open while Claude's helper agents run. Background commands, such as a server, do not keep it open.
+- The adapter sends up to 400 characters of your message and of Claude's reply to the local client, which shortens them further. The excerpt rules above apply.
+- If the client is closed, the adapter does nothing. It never blocks or answers Claude.
 
 ### Chrome and Edge site adapter
 
@@ -169,13 +195,15 @@ The extension sends hostnames directly to the local Windows client. Full URLs, p
 
 ## Network API
 
-- `GET /` serves the Hush screen.
+- `GET /` serves the Nobi screen.
+- `GET /hush/…` serves Nobi’s animation files from the `hush` folder beside `display.html`.
 - `GET /api/state` returns the current public state and recent signals with receiver-generated timestamps. `signal_log` retains Input and Reply history independently of Activity. `signals_have_summaries` confirms the receiver accepted text for every listed signal.
 - `POST /api/local-apps` accepts a snapshot of monochrome app icons and focus from the Windows client. It requires the display bearer token and a JSON body of the form `{"apps":[{"icon":null,"focused":true}]}`. An icon can be a base64-encoded 32 × 32 PNG. `GET /api/local-apps` makes the strip available to the receiver’s direct loopback display.
 - `POST /api/update` requires `Authorization: Bearer <token>` and `Content-Type: application/json`.
 - `X-Signal-Summaries` carries a URL-safe base64 JSON object mapping signal IDs to short text excerpts. Each published signal needs a nonblank excerpt. State-only updates can omit this header. Only the receiver’s loopback display receives excerpts in its state response.
-- The optional `X-Signal-Apps` header carries a JSON object mapping signal IDs to built-in icon keys (`codex`, `edge`, `chrome`, or `chromium`). The receiver returns recognized keys as `app` on the corresponding signals.
-- The optional `X-Signal-Effects` header maps an Activity signal ID to `celebrate` for the one-shot dance. The receiver reports it in `signals` as kind `celebrate`.
+- The optional `X-Signal-Apps` header carries a JSON object mapping signal IDs to the keys of logos sent to `/api/app-logos`. The receiver returns recognized keys as `app` on the corresponding signals, with `app_name` and `app_logo`.
+- `POST /api/app-logos` accepts adapter names and logos from the Windows client before the signals that use them. It requires the display bearer token. The receiver keeps the latest 32 in memory and serves them at `GET /api/app-logos/<key>.png`. App names and logos are visible to anyone who can open the display.
+- The optional `X-Signal-Effects` header maps an Activity signal ID to `celebrate` for a one-shot celebration. The receiver reports it in `signals` as kind `celebrate`.
 - The optional `X-Client-Telemetry` header carries a JSON object with integer `cpu` and `memory` percentages from the Windows client. The public state includes fresh readings as `telemetry`. The receiver expires readings after 30 seconds without a sample.
 - The optional `X-Display-Profile` header carries a URL-safe base64 JSON object with a `username` string and an `avatar` field. The avatar is a base64 PNG or null. The receiver exposes the configured card in `profile`. An empty username and null avatar clear the card.
 

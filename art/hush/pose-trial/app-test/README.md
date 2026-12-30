@@ -76,3 +76,5 @@ No running receiver was changed or restarted, the real `display.html` is still t
 ## Live test with the Windows client
 
 `python -B art/hush/pose-trial/app-test/live.py`, open http://127.0.0.1:8787/, double-click `live-client/Start test client.cmd` and select Connect. The test copy of the client keeps its own address and key, so the usual client and the real display are untouched. An update sent with its saved address and key was accepted. The client window itself has not been tried by the agent.
+
+**30 December: the user tested it with the test client and real work and said "It works".**

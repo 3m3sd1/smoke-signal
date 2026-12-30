@@ -1,7 +1,9 @@
 """Validated local input for optional Smoke Signal integrations."""
 
+from base64 import b64decode
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from hashlib import sha256
 import hmac
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,8 +16,10 @@ from time import monotonic
 
 
 DEFAULT_PORT = 8788
-MAX_BODY_BYTES = 8192
+MAX_BODY_BYTES = 16384
 MAX_TEXT_LENGTH = 1024
+MAX_NAME_LENGTH = 40
+MAX_LOGO_LENGTH = 6144
 QUEUE_CAPACITY = 128
 MAX_CONNECTIONS = 4
 IDLE_TIMEOUT = 2
@@ -30,9 +34,24 @@ _TIMESTAMP = re.compile(
 )
 _REQUIRED_FIELDS = {"version", "source", "event_id", "kind", "occurred_at"}
 _OPTIONAL_FIELDS = {"text", "operation_id"}
+_APP_FIELDS = {"name", "logo"}  # Required from version 2.
+_LOGO_START = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x20\x00\x00\x00\x20"  # 32 x 32
+INVALID_TEXT_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\ud800-\udfff]")
 _INTERNAL_SOURCES = {"codex", "windows-focus"}
 _OPERATION_KINDS = {"started", "attention", "finished", "cancelled"}
 _KINDS = {"input", "activity", "reply", "celebrate"} | _OPERATION_KINDS
+
+
+@dataclass(frozen=True)
+class AdapterApp:
+    """The name and logo an adapter gives its signals."""
+
+    name: str
+    logo: str
+
+    @property
+    def key(self):
+        return sha256(f"{self.name}\n{self.logo}".encode("utf-8")).hexdigest()[:16]
 
 
 @dataclass(frozen=True)
@@ -43,6 +62,7 @@ class AdapterEvent:
     occurred_at: datetime
     text: str | None = None
     operation_id: str | None = None
+    app: AdapterApp | None = None
 
 
 def _unique_object(pairs):
@@ -54,17 +74,36 @@ def _unique_object(pairs):
     return result
 
 
+def clean_signal_text(text):
+    if not isinstance(text, str):
+        return None
+    text = " ".join(INVALID_TEXT_CHARACTERS.sub(" ", text).split())
+    return text if any(character.isprintable() and not character.isspace() for character in text) else None
+
+
 def _matches(pattern, value):
     return isinstance(value, str) and pattern.fullmatch(value) is not None
 
 
-def _parse_event(body):
-    payload = json.loads(body.decode("utf-8"), object_pairs_hook=_unique_object)
+def _parse_app(payload):
+    name, logo = payload["name"], payload["logo"]
+    if not isinstance(name, str) or not 0 < len(name) <= MAX_NAME_LENGTH or not name.isprintable() or name != name.strip():
+        raise ValueError
+    if not isinstance(logo, str) or len(logo) > MAX_LOGO_LENGTH:
+        raise ValueError
+    if not b64decode(logo, validate=True).startswith(_LOGO_START):
+        raise ValueError
+    return AdapterApp(name, logo)
+
+
+def read_event(payload, *, built_in=False):
+    """Check one event against the adapter contract. Every adapter's events pass through here."""
     if not isinstance(payload, dict) or not _REQUIRED_FIELDS <= payload.keys():
         raise ValueError
-    if payload.keys() - (_REQUIRED_FIELDS | _OPTIONAL_FIELDS):
+    if type(payload["version"]) is not int or payload["version"] not in (1, 2):
         raise ValueError
-    if type(payload["version"]) is not int or payload["version"] != 1:
+    app_fields = _APP_FIELDS if payload["version"] == 2 else set()
+    if not app_fields <= payload.keys() or payload.keys() - (_REQUIRED_FIELDS | _OPTIONAL_FIELDS | app_fields):
         raise ValueError
 
     source = payload["source"]
@@ -74,7 +113,7 @@ def _parse_event(body):
     text = payload.get("text")
     operation_id = payload.get("operation_id")
 
-    if not _matches(_SOURCE, source) or source in _INTERNAL_SOURCES:
+    if not _matches(_SOURCE, source) or (source in _INTERNAL_SOURCES and not built_in):
         raise ValueError
     if not _matches(_IDENTIFIER, event_id) or not isinstance(kind, str) or kind not in _KINDS:
         raise ValueError
@@ -89,7 +128,8 @@ def _parse_event(body):
         raise ValueError
     timestamp = datetime.fromisoformat(occurred_at.replace("Z", "+00:00"))
     timestamp.astimezone(timezone.utc)  # Reject dates outside the representable UTC range.
-    return AdapterEvent(source, event_id, kind, timestamp, text, operation_id)
+    app = _parse_app(payload) if app_fields else None
+    return AdapterEvent(source, event_id, kind, timestamp, text, operation_id, app)
 
 
 class _EventHandler(BaseHTTPRequestHandler):
@@ -138,7 +178,7 @@ class _EventHandler(BaseHTTPRequestHandler):
         try:
             if len(body) != length:
                 raise ValueError
-            event = _parse_event(body)
+            event = read_event(json.loads(body.decode("utf-8"), object_pairs_hook=_unique_object))
         except (ValueError, OverflowError, RecursionError):
             self._respond(HTTPStatus.BAD_REQUEST)
             return

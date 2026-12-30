@@ -7,3 +7,7 @@ __pycache__/
 /dropped-signals.log
 /profile.json
 /client.json
+*.blend
+*.blend[0-9]*
+HANDOFF*.md
+/.git-blender/

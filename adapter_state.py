@@ -2,16 +2,13 @@ from collections import OrderedDict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-import re
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from activity_adapters import AdapterEvent
+    from activity_adapters import AdapterApp, AdapterEvent
 
 
 BUILT_IN_SOURCES = {"codex", "windows-focus"}
-SIGNAL_APPS = {"codex", "edge", "chrome", "chromium"}
-BROWSER_SOURCE = re.compile(r"(edge|chrome|chromium)-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SIGNAL_KINDS = {"input", "activity", "reply", "celebrate"}
 ACTIVE_PHASES = {"started", "attention"}
 CLOSED_PHASES = {"finished", "cancelled"}
@@ -21,14 +18,7 @@ ACTIVITY_INTERVAL = 12
 MAX_EVENT_IDS = 4096
 MAX_OPERATIONS = 1024
 
-Pulse = tuple[str, str | None, str | None]
-
-
-def _signal_app(source: str) -> str | None:
-    if source == "codex":
-        return source
-    match = BROWSER_SOURCE.fullmatch(source)
-    return match[1] if match else None
+Pulse = tuple[str, str | None, "AdapterApp | None"]
 
 
 @dataclass
@@ -107,7 +97,7 @@ class AdapterState:
                 if event.text == operation.finished_text:
                     return None
                 operation.replies.append(event.text)
-        pulse = event.kind, event.text, _signal_app(event.source)
+        pulse = event.kind, event.text, event.app
         if event.kind == "activity" and event.text:
             return self._activity(pulse, now)
         return pulse
@@ -130,7 +120,7 @@ class AdapterState:
             self._pending_result = True
             operation.finished_text = event.text
             if event.text and event.text not in operation.replies:
-                return "reply", event.text, _signal_app(event.source)
+                return "reply", event.text, event.app
         return None
 
     def _expire(self, now: float) -> None:
@@ -162,7 +152,7 @@ class AdapterState:
                 continue
             if event.kind == "celebrate" or event.source in BUILT_IN_SOURCES:
                 if event.kind in SIGNAL_KINDS:
-                    signals.append((event.kind, event.text, _signal_app(event.source)))
+                    signals.append((event.kind, event.text, event.app))
                 continue
             operation = self._operation(event, now)
             if event.kind in SIGNAL_KINDS:

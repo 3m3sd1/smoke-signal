@@ -20,18 +20,23 @@ from desktop_client import save_client_settings
 from pi_server import handler_for, load_token
 
 TEST = HERE / 'live-client'
-(TEST / 'dist').mkdir(parents=True, exist_ok=True)
+TEST.mkdir(parents=True, exist_ok=True)
 (TEST / '.gitignore').write_text('*\n', encoding='ascii')
-exe = TEST / 'dist' / 'Smoke Signal.exe'
-source = ROOT / 'dist' / 'Smoke Signal.exe'
-if not exe.exists() or exe.stat().st_mtime_ns != source.stat().st_mtime_ns:
-    shutil.copy2(source, exe)
 if (ROOT / 'profile.json').exists():
     shutil.copy2(ROOT / 'profile.json', TEST / 'profile.json')
 key = load_token(TEST / 'hush.token')
 save_client_settings(TEST / 'client.json', 'http://127.0.0.1:8787', key)
+# Runs the client from the current source, so changes can be tried before the app is rebuilt.
+(TEST / 'client.py').write_text(f"""import sys
+from pathlib import Path
+sys.path.insert(0, {str(ROOT)!r})
+import desktop_client
+desktop_client.workspace_root = lambda: Path(__file__).parent
+desktop_client.main()
+""", encoding='utf-8')
 (TEST / 'Start test client.cmd').write_text(
-    f'@start "" "%~dp0dist\\Smoke Signal.exe" --adapter-token-file "{ROOT / "adapter.token"}"\n', encoding='ascii')
+    f'@start "" "{Path(sys.executable).with_name("pythonw.exe")}" -B "%~dp0client.py" --adapter-token-file "{ROOT / "adapter.token"}"\n',
+    encoding='ascii')
 
 with ThreadingHTTPServer(('127.0.0.1', 8787), handler_for(key, HERE / 'display-new.html', HERE)) as server:
     print('New Hush display: http://127.0.0.1:8787/', flush=True)

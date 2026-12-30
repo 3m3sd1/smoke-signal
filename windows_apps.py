@@ -182,7 +182,7 @@ def windows_snapshot(*, include_paths=False):
         if not window or not window_pid(window, c.byref(pid)):
             return "", ""
         if pid.value == os.getpid():
-            return "Hush Desktop", sys.executable
+            return "Nobi Desktop", sys.executable
         if pid.value not in cache:
             path = ""
             process = open_process(0x1000, False, pid.value)  # QUERY_LIMITED_INFORMATION

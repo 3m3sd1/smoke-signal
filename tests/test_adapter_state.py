@@ -11,19 +11,23 @@ from uuid import uuid4
 from base64 import urlsafe_b64encode
 import json
 
-from activity_adapters import AdapterEvent, AdapterListener
+from activity_adapters import AdapterApp, AdapterEvent, AdapterListener
 from adapter_state import AdapterState
 from desktop_client import MANUAL_SIGNALS, Publisher
 from pi_server import handler_for
+from tests.test_app_strip import png_icon
 
 
 EPOCH = datetime(2026, 12, 5, tzinfo=timezone.utc)
 BROWSER_INSTALLATION = "01234567-89ab-4cde-8fab-0123456789ab"
 
 
-def event(kind, at, *, source="runner", operation="job", text=None, event_id=None):
+CODEX, EDGE, CHROME = (AdapterApp(name, png_icon()) for name in ("Codex", "Microsoft Edge", "Google Chrome"))
+
+
+def event(kind, at, *, source="runner", operation="job", text=None, event_id=None, app=None):
     return AdapterEvent(source, event_id or f"{kind}-{at}", kind,
-                        EPOCH + timedelta(seconds=at), text, operation)
+                        EPOCH + timedelta(seconds=at), text, operation, app)
 
 
 class AdapterStateTests(unittest.TestCase):
@@ -118,13 +122,13 @@ class AdapterStateTests(unittest.TestCase):
     def test_external_activity_is_coalesced_without_affecting_other_signals(self):
         self.assertEqual(self.state.poll(0, "attention", 0, [
             event("activity", 0, text="First external activity."),
-            event("activity", 0, source="codex", text="Codex activity."),
+            event("activity", 0, source="codex", text="Codex activity.", app=CODEX),
         ]), ("attention", 0, [
-            ("activity", "First external activity.", None), ("activity", "Codex activity.", "codex"),
+            ("activity", "First external activity.", None), ("activity", "Codex activity.", CODEX),
         ]))
         self.assertEqual(self.state.poll(4, "working", 0, [
             event("activity", 4, text="First intervening activity."),
-            event("activity", 5, source=f"edge-{BROWSER_INSTALLATION}", text="Latest intervening activity."),
+            event("activity", 5, source=f"edge-{BROWSER_INSTALLATION}", text="Latest intervening activity.", app=EDGE),
             event("activity", 6),
             event("input", 6),
             event("reply", 6),
@@ -136,7 +140,7 @@ class AdapterStateTests(unittest.TestCase):
         self.assertEqual(self.state.poll(12, "quiet", 0, [
             event("input", 12, text="Next input."),
         ]), ("quiet", 0, [
-            ("activity", "Latest intervening activity.", "edge"), ("input", "Next input.", None),
+            ("activity", "Latest intervening activity.", EDGE), ("input", "Next input.", None),
         ]))
 
     def test_celebration_skips_activity_interval_and_operation_lifecycle(self):
@@ -248,7 +252,7 @@ class AdapterStateTests(unittest.TestCase):
                 "celebrate", "celebrate", "reply", "activity", "activity", "activity", "activity", "input",
             ])
 
-    def test_signals_publish_only_known_app_markers_and_keep_summaries_local(self):
+    def test_signals_publish_only_apps_with_a_logo_and_keep_summaries_local(self):
         token = token_urlsafe(32)
         display_path = Path(__file__).resolve().parents[1] / "display.html"
         with ExitStack() as resources:
@@ -260,11 +264,10 @@ class AdapterStateTests(unittest.TestCase):
             endpoint = f"http://127.0.0.1:{server.server_port}"
             publisher = Publisher(endpoint + "/api/update", token)
             state, _, pulses = self.state.poll(0, "quiet", 0, [
-                event("input", 0, source="codex", text="Local Codex input."),
-                event("reply", 0, source="codex", text="Local Codex reply."),
-                event("input", 0, source=f"edge-{BROWSER_INSTALLATION}", text="Local Edge input."),
-                event("finished", 0, source=f"chrome-{BROWSER_INSTALLATION}", text="Local Chrome reply."),
-                event("reply", 0, source=f"chromium-{BROWSER_INSTALLATION}", text="Local Chromium reply."),
+                event("input", 0, source="codex", text="Local Codex input.", app=CODEX),
+                event("reply", 0, source="codex", text="Local Codex reply.", app=CODEX),
+                event("input", 0, source=f"edge-{BROWSER_INSTALLATION}", text="Local Edge input.", app=EDGE),
+                event("finished", 0, source=f"chrome-{BROWSER_INSTALLATION}", text="Local Chrome reply.", app=CHROME),
                 event("input", 0, source="edge-custom", text="Local custom adapter input."),
             ])
             for pulse in pulses:
@@ -295,14 +298,14 @@ class AdapterStateTests(unittest.TestCase):
 
             local_state = read_state()
             public_state = read_state({"Host": f"display.test:{server.server_port}"})
-            expected_markers = ["codex", "codex", "edge", "chrome", "chromium", None, None, None]
+            expected_markers = [CODEX.key, CODEX.key, EDGE.key, CHROME.key, None, None, None]
             for stream in ("signals", "signal_log"):
                 self.assertEqual([signal.get("app") for signal in public_state[stream]], expected_markers)
                 for signal, local_signal, app in zip(public_state[stream], local_state[stream], expected_markers):
                     with self.subTest(stream=stream, sequence=signal["sequence"]):
                         self.assertEqual("app" in signal, app is not None)
                         self.assertEqual(set(signal), {"at", "kind", "local_time", "sequence"} |
-                                         ({"app"} if app else set()))
+                                         ({"app", "app_name", "app_logo"} if app else set()))
                         self.assertTrue(local_signal["summary"].startswith("Local "))
                         self.assertEqual({key: value for key, value in local_signal.items() if key != "summary"},
                                          signal)

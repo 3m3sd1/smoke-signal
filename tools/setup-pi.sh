@@ -92,6 +92,24 @@ is_project() {
     }
 }
 
+# The display needs every animation clip that its list names.
+has_clips() {
+    python3 -B - "$1" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+root = Path(sys.argv[1])
+if "/hush/hush.js" in (root / "display.html").read_text(encoding="utf-8"):
+    clips = json.loads((root / "hush/clips.json").read_text(encoding="utf-8"))["clips"]
+    files = [root / "hush" / name for name in ("hush.js", "daylight.js")]
+    files += [root / "hush/packs" / f"{name}.pack" for name in clips]
+    missing = [str(path) for path in files if not path.is_file() or not path.stat().st_size]
+    if missing:
+        sys.exit("Missing animation files: " + ", ".join(missing[:5]))
+PY
+}
+
 official_repository=https://github.com/3m3sd1/smoke-signal.git
 script_path=$(readlink -f -- "${BASH_SOURCE[0]}")
 script_project=$(cd -- "$(dirname -- "$script_path")/.." && pwd -P)
@@ -179,13 +197,15 @@ mkdir -p -- "$release_dir"
 rm -rf --one-file-system -- "$slot"
 mkdir -- "$slot"
 touch -- "$slot/.setup-managed"
-tar -xf "$download/main.tar" -C "$slot"
+# Unpack without a second full copy in /tmp, which is held in memory on Raspberry Pi OS.
+git -C "$download/source" archive HEAD | tar -xf - -C "$slot"
 git -C "$download/source" rev-parse --verify HEAD
 RELEASE
     )
     is_checkout "$receiver_source" || fail 'The official main branch is missing the Smoke Signal receiver files.'
     printf 'Staged Smoke Signal main at %s\n' "$release_commit"
 fi
+has_clips "$receiver_source" || fail 'The animation files are incomplete. The running receiver was left unchanged.'
 
 stage='starting the loopback receiver'
 cat >"$scratch/$receiver_service" <<UNIT

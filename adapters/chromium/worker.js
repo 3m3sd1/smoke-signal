@@ -16,6 +16,15 @@ function browserApp() {
   return brands.some(({brand}) => brand === "Google Chrome") ? "chrome" : "chromium";
 }
 
+const APP_NAMES = {edge: "Microsoft Edge", chrome: "Google Chrome", chromium: "Chromium"};
+
+// The contract asks every event for the app's name and its 32 by 32 logo.
+async function appIdentity() {
+  const app = browserApp();
+  const image = await fetch(chrome.runtime.getURL(`logos/${app}.png`));
+  return {name: APP_NAMES[app], logo: btoa(String.fromCharCode(...new Uint8Array(await image.arrayBuffer())))};
+}
+
 // Serialize state changes so queued observations and delivery stay in order.
 let pending = Promise.resolve();
 function ordered(task) {
@@ -61,6 +70,12 @@ function event(state, kind, text, occurredAt = new Date().toISOString()) {
 }
 
 async function post(state, payload) {
+  const code = await postOnce(state, {...payload, version: 2, ...await appIdentity()});
+  // A client from before version 2 knows no logos.
+  return code === 400 ? postOnce(state, {...payload, version: 1}) : code;
+}
+
+async function postOnce(state, payload) {
   try {
     const response = await fetch(`http://127.0.0.1:${state.port}/events`, {
       method: "POST",

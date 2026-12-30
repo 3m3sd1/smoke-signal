@@ -22,6 +22,11 @@ t = t[:a] + '''      <div class="portrait" aria-hidden="true">
       </div>
 ''' + t[b:]
 
+# he is called Nobi now; code and file names keep the old name
+sub('<title>Smoke Signal · Hush</title>', '<title>Smoke Signal · Nobi</title>')
+sub('aria-label="Hush public status display"', 'aria-label="Nobi public status display"')
+sub('<strong>HUSH</strong>', '<strong>NOBI</strong>')
+
 # the old styles stay in the file unused; these come after them
 i = t.index('</style>\n<script>')
 t = t[:i] + '''  /* new Hush */
@@ -87,7 +92,7 @@ sub("  const ninja = root.querySelector('.ninja');\n", '''  // He chooses his ow
     const ready = hush.start();
     hush.ask(wanted);
     await ready;
-  })().catch(error => console.error('Hush could not start',error));
+  })().catch(error => console.error('Nobi could not start',error));
 ''')
 sub('''  function celebrate() {
     unit.dataset.celebration = 'on';''', '''  function celebrate() {

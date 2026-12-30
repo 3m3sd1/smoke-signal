@@ -1,8 +1,8 @@
-"""Serve the Hush display and receive LAN updates from its desktop client."""
+"""Serve the Nobi display and receive LAN updates from its desktop client."""
 
 import argparse
 from base64 import b64decode
-from collections import deque
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 from email.utils import formatdate
 from functools import lru_cache
@@ -25,13 +25,16 @@ from windows_apps import app_icon, windows_snapshot
 
 STATES = {"quiet", "working", "attention", "landed"}
 KINDS = {"input", "activity", "reply"}
-SIGNAL_APPS = {"codex", "edge", "chrome", "chromium"}
 LEASE_SECONDS = 5 * 60
 TELEMETRY_MAX_AGE_SECONDS = 30
 LOCAL_APPS_MAX_AGE_SECONDS = 30
 LOCAL_APPS_BODY_LIMIT = 200 * 1024
 LOCAL_APPS_LIMIT = 32
 LOCAL_APP_ICON_LIMIT = 6144
+APP_LOGOS_KEPT = 32
+APP_LOGOS_BODY_LIMIT = 110 * 1024
+APP_KEY = re.compile(r"[0-9a-f]{16}")
+APP_LOGO_PATH = re.compile(r"/api/app-logos/([0-9a-f]{16})\.png")
 LOCAL_APP_PNG_HEADER = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x20\x00\x00\x00\x20"
 SUMMARY_HEADER_LIMIT = 32 * 1024
 SUMMARY_LENGTH_LIMIT = 120
@@ -126,6 +129,32 @@ def unique_json_fields(pairs):
     return fields
 
 
+def read_icon(icon):
+    if not isinstance(icon, str) or len(icon) > LOCAL_APP_ICON_LIMIT:
+        raise ValueError
+    png = b64decode(icon, validate=True)
+    if len(png) < 33 or not png.startswith(LOCAL_APP_PNG_HEADER):
+        raise ValueError
+    return png
+
+
+def read_app_logos(payload):
+    """The name and logo of adapters whose signals follow."""
+    if not isinstance(payload, dict) or set(payload) != {"apps"} or not isinstance(payload["apps"], dict):
+        raise ValueError
+    if not 0 < len(payload["apps"]) <= 16:
+        raise ValueError
+    logos = {}
+    for key, app in payload["apps"].items():
+        if not APP_KEY.fullmatch(key) or not isinstance(app, dict) or set(app) != {"name", "logo"}:
+            raise ValueError
+        name = app["name"]
+        if not isinstance(name, str) or not 0 < len(name) <= 40 or not name.isprintable():
+            raise ValueError
+        logos[key] = name, read_icon(app["logo"])
+    return logos
+
+
 def read_local_apps(payload):
     if (
         not isinstance(payload, dict)
@@ -150,11 +179,7 @@ def read_local_apps(payload):
 
         icon = app["icon"]
         if icon is not None:
-            if not isinstance(icon, str) or len(icon) > LOCAL_APP_ICON_LIMIT:
-                raise ValueError
-            png = b64decode(icon, validate=True)
-            if len(png) < 33 or not png.startswith(LOCAL_APP_PNG_HEADER):
-                raise ValueError
+            read_icon(icon)
         apps.append({"name": f"App {index}", "icon": icon, "focused": app["focused"]})
     return apps
 
@@ -183,6 +208,7 @@ class DisplayState:
         self.local_apps = []
         self.local_apps_deadline = 0
         self.profile = None
+        self.app_logos = OrderedDict()
         self.signals = deque(maxlen=12)
         self.signal_log = deque(maxlen=12)
         self.seen = deque(maxlen=512)
@@ -193,6 +219,18 @@ class DisplayState:
         with self.lock:
             self.local_apps = apps
             self.local_apps_deadline = monotonic() + LOCAL_APPS_MAX_AGE_SECONDS
+
+    def add_app_logos(self, logos):
+        with self.lock:
+            for key, app in logos.items():
+                self.app_logos[key] = app
+                self.app_logos.move_to_end(key)
+            while len(self.app_logos) > APP_LOGOS_KEPT:
+                self.app_logos.popitem(last=False)
+
+    def app_logo(self, key):
+        with self.lock:
+            return self.app_logos[key][1] if key in self.app_logos else None
 
     def local_apps_snapshot(self):
         with self.lock:
@@ -280,8 +318,8 @@ class DisplayState:
                     "at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
                 }
                 app = apps.get(signal_id)
-                if isinstance(app, str) and app in SIGNAL_APPS:
-                    signal_entry["app"] = app
+                if isinstance(app, str) and app in self.app_logos:
+                    signal_entry.update(app=app, app_name=self.app_logos[app][0], app_logo=f"/api/app-logos/{app}.png")
                 entry = (signal_entry, summary)
                 self.signals.append(entry)
                 if kind in ("input", "reply"):
@@ -289,7 +327,7 @@ class DisplayState:
 
 
 def handler_for(token, display_path, hush_path=None):
-    # Hush's clips and player live in a folder beside the display.
+    # Nobi's clips and player live in a folder beside the display.
     hush_folder = Path(hush_path or Path(display_path).with_name("hush")).resolve()
     state = DisplayState()
     authorization = ("Bearer " + token).encode()
@@ -358,6 +396,12 @@ def handler_for(token, display_path, hush_path=None):
                 self.reply(local_app_snapshot())
             elif self.path == "/api/local-apps" and self.is_receiver_loopback():
                 self.reply(state.local_apps_snapshot())
+            elif match := APP_LOGO_PATH.fullmatch(self.path):
+                logo = state.app_logo(match[1])
+                if logo is None:
+                    self.reply({"error": "Not found"}, 404)
+                else:
+                    self.respond(logo, "image/png")
             elif match := HUSH_PATH.fullmatch(self.path):
                 self.send_hush_file(*match.groups())
             else:
@@ -397,7 +441,7 @@ def handler_for(token, display_path, hush_path=None):
                         self.close_connection = True
 
         def do_POST(self):
-            if self.path not in ("/api/update", "/api/local-apps"):
+            if self.path not in ("/api/update", "/api/local-apps", "/api/app-logos"):
                 self.reply({"error": "Not found"}, 404)
                 return
             if not compare_digest(self.headers.get("Authorization", "").encode(), authorization):
@@ -407,7 +451,10 @@ def handler_for(token, display_path, hush_path=None):
                 self.reply({"error": "Expected application/json"}, 415)
                 return
             if self.path == "/api/local-apps":
-                self.receive_local_apps()
+                self.receive(read_local_apps, LOCAL_APPS_BODY_LIMIT, state.replace_local_apps, "Invalid local apps")
+                return
+            if self.path == "/api/app-logos":
+                self.receive(read_app_logos, APP_LOGOS_BODY_LIMIT, state.add_app_logos, "Invalid app logos")
                 return
             try:
                 size = int(self.headers.get("Content-Length", ""))
@@ -426,7 +473,7 @@ def handler_for(token, display_path, hush_path=None):
                 return
             self.reply({"ok": True})
 
-        def receive_local_apps(self):
+        def receive(self, read, limit, keep, problem):
             try:
                 lengths = self.headers.get_all("Content-Length", [])
                 if (
@@ -436,17 +483,17 @@ def handler_for(token, display_path, hush_path=None):
                 ):
                     raise ValueError
                 size = int(lengths[0])
-                if not 0 < size <= LOCAL_APPS_BODY_LIMIT:
+                if not 0 < size <= limit:
                     raise ValueError
                 body = self.rfile.read(size)
                 if len(body) != size:
                     raise ValueError
-                apps = read_local_apps(json.loads(body, object_pairs_hook=unique_json_fields))
+                apps = read(json.loads(body, object_pairs_hook=unique_json_fields))
             except (ValueError, TimeoutError, RecursionError):
-                self.reply({"error": "Invalid local apps"}, 400)
+                self.reply({"error": problem}, 400)
                 return
 
-            state.replace_local_apps(apps)
+            keep(apps)
             self.reply({"ok": True})
 
         def log_message(self, fmt, *args):
@@ -479,11 +526,11 @@ def main():
         DISPLAY.read_bytes()
         token = load_token(args.token_file)
         with ThreadingHTTPServer((args.host, args.port), handler_for(token, DISPLAY)) as server:
-            print(f"Hush is listening on {args.host}:{server.server_port}", flush=True)
+            print(f"Nobi is listening on {args.host}:{server.server_port}", flush=True)
             print(f"Desktop token file: {args.token_file.resolve()}", flush=True)
             server.serve_forever()
     except (OSError, ValueError) as error:
-        parser.exit(1, f"Hush could not start: {error}\n")
+        parser.exit(1, f"Nobi could not start: {error}\n")
     except KeyboardInterrupt:
         pass
 

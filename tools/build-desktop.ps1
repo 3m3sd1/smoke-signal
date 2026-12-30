@@ -7,7 +7,8 @@ $project = Split-Path -Parent $PSScriptRoot
 $inputs = 'desktop_client.py', 'windows_apps.py', 'windows_tray.py', 'activity_adapters.py', 'adapter_state.py',
     'display_profile.py', 'profile_avatar.py',
     'celebrate_skill_installer.py', 'skills\celebrate\SKILL.md', 'skills\celebrate\scripts\send-celebrate.ps1',
-    'assets\smoke-signal.ico', 'tools\build-desktop.ps1'
+    'assets\smoke-signal.ico', 'adapters\codex\adapter.py', 'adapters\codex\logo.png',
+    'tools\build-desktop.ps1'
 $toolchain = & $Python -c 'import platform, sys, PIL, PyInstaller; print(sys.executable, sys.version, platform.machine(), PyInstaller.__version__, PIL.__version__)'
 if ($LASTEXITCODE -ne 0) { throw 'Python with Pillow and PyInstaller is required to build Smoke Signal.' }
 
@@ -49,10 +50,11 @@ try {
     if ((Get-BuildFingerprint $stage) -ne $fingerprint) { throw 'Desktop inputs changed while staging.' }
 
     $icon = Join-Path $stage 'assets\smoke-signal.ico'
+    $codexLogo = Join-Path $stage 'adapters\codex\logo.png'
     $celebrateSkill = Join-Path $stage 'skills\celebrate'
     $output = Join-Path $stage 'output'
     & $Python -m PyInstaller --noconfirm --onefile --windowed --noupx --log-level WARN `
-        --name 'Smoke Signal' --icon $icon --add-data "${icon}:assets" --add-data "${celebrateSkill}:skills/celebrate" `
+        --name 'Smoke Signal' --icon $icon --add-data "${icon}:assets" --add-data "${codexLogo}:adapters/codex" --add-data "${celebrateSkill}:skills/celebrate" `
         --specpath $stage --workpath (Join-Path $stage 'work') --distpath $output `
         (Join-Path $stage 'desktop_client.py')
     if ($LASTEXITCODE -ne 0) { throw 'Smoke Signal desktop build failed.' }
