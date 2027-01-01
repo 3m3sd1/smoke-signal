@@ -24,6 +24,7 @@ from activity_adapters import DEFAULT_PORT, AdapterEvent, AdapterListener, clean
 from adapter_state import AdapterState
 from adapters.codex.adapter import CodexAdapter
 from celebrate_skill_installer import CelebrateInstallError, install_celebrate_skill
+from claude_code_installer import ClaudeInstallError, claude_status, connect_claude, disconnect_claude
 from display_profile import validate_profile
 from profile_avatar import encode_avatar
 from windows_apps import WindowsTelemetry, app_icon, windows_snapshot
@@ -53,6 +54,15 @@ DISPLAY_STATES = {
     "Brewing": "working",
     "Needs a nudge": "attention",
     "Something landed": "landed",
+}
+# What the window says about the Claude Code adapter, and its button.
+CLAUDE_STATES = {
+    "on": ("Connected", "Disconnect"),
+    "off": ("Not connected", "Connect"),
+    "outdated": ("Needs a repair", "Repair"),
+    "blocked": ("Hooks are turned off in your Claude Code settings", "Disconnect"),
+    "missing": ("Not found on this PC", "Connect"),
+    "unreadable": ("Your Claude Code settings file has a mistake in it", "Connect"),
 }
 
 
@@ -544,13 +554,16 @@ def main():
     app_list = tk.Listbox(frame, height=5, exportselection=False)
     app_list.grid(row=10, column=1, sticky="nsew", padx=(12, 0), pady=4)
     frame.rowconfigure(10, weight=1)
-    ttk.Label(frame, textvariable=status, wraplength=450).grid(row=11, columnspan=2, sticky="w", pady=(8, 0))
+    ttk.Label(frame, text="Claude Code").grid(row=11, column=0, sticky="w", pady=4)
+    claude_row = ttk.Frame(frame)
+    claude_row.grid(row=11, column=1, sticky="w", padx=(12, 0), pady=4)
+    ttk.Label(frame, textvariable=status, wraplength=450).grid(row=12, columnspan=2, sticky="w", pady=(8, 0))
     settings_notice = ttk.Label(frame, wraplength=450)
 
     def show_settings_notice(warning):
         if warning:
             settings_notice.config(text=warning)
-            settings_notice.grid(row=12, columnspan=2, sticky="w", pady=(4, 0))
+            settings_notice.grid(row=13, columnspan=2, sticky="w", pady=(4, 0))
         else:
             settings_notice.grid_remove()
 
@@ -631,6 +644,33 @@ def main():
         }[result]
         messagebox.showinfo("Celebrate skill", message, parent=root)
 
+    def show_claude():
+        """Look again now and then, because Claude Code or another program can change the settings too."""
+        nonlocal claude_state
+        claude_state = claude_status(adapter_token_path(args, workspace), args.adapter_port)
+        text, action = CLAUDE_STATES[claude_state]
+        claude_text.set(text)
+        claude_button.config(text=action)
+
+    def watch_claude():
+        show_claude()
+        root.after(3000, watch_claude)
+
+    def change_claude():
+        show_claude()
+        try:
+            if claude_state in ("on", "blocked"):
+                disconnect_claude()
+            elif args.no_adapters:
+                raise ClaudeInstallError("Start Smoke Signal with adapters enabled to connect Claude Code.")
+            elif adapter_warning:
+                raise ClaudeInstallError(adapter_warning + " Fix the adapter token file and restart Smoke Signal.")
+            else:
+                connect_claude(adapter_token_path(args, workspace), args.adapter_port)
+        except ClaudeInstallError as error:
+            messagebox.showerror("Claude Code", str(error), parent=root)
+        show_claude()
+
     def choose_avatar():
         nonlocal draft_avatar
         selected = filedialog.askopenfilename(
@@ -680,6 +720,11 @@ def main():
     connect_button = ttk.Button(connection_buttons, text="Connect", command=connect)
     connect_button.pack(side="left", padx=(0, 8))
     ttk.Button(connection_buttons, text="Install Celebrate skill", command=install_celebrate).pack(side="left")
+    claude_state = None
+    claude_text = tk.StringVar()
+    claude_button = ttk.Button(claude_row, command=change_claude)
+    claude_button.pack(side="left", padx=(0, 8))
+    ttk.Label(claude_row, textvariable=claude_text).pack(side="left")
     pulse_buttons = []
     for kind in MANUAL_SIGNALS:
         button = ttk.Button(buttons, text=kind.title(), command=lambda value=kind: commands.put(("signal", value)))
@@ -752,6 +797,7 @@ def main():
         except (AttributeError, OSError, tk.TclError):
             pass  # Keep ordinary taskbar minimization if the tray is unavailable.
     refresh()
+    watch_claude()
     try:
         root.mainloop()
     finally:

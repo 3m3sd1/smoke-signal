@@ -7,6 +7,7 @@ $project = Split-Path -Parent $PSScriptRoot
 $inputs = 'desktop_client.py', 'windows_apps.py', 'windows_tray.py', 'activity_adapters.py', 'adapter_state.py',
     'display_profile.py', 'profile_avatar.py',
     'celebrate_skill_installer.py', 'skills\celebrate\SKILL.md', 'skills\celebrate\scripts\send-celebrate.ps1',
+    'claude_code_installer.py', 'adapters\claude-code\hook.cs', 'adapters\claude-code\logo.png',
     'assets\smoke-signal.ico', 'adapters\codex\adapter.py', 'adapters\codex\logo.png',
     'tools\build-desktop.ps1'
 $toolchain = & $Python -c 'import platform, sys, PIL, PyInstaller; print(sys.executable, sys.version, platform.machine(), PyInstaller.__version__, PIL.__version__)'
@@ -52,9 +53,12 @@ try {
     $icon = Join-Path $stage 'assets\smoke-signal.ico'
     $codexLogo = Join-Path $stage 'adapters\codex\logo.png'
     $celebrateSkill = Join-Path $stage 'skills\celebrate'
+    $claudeCode = Join-Path $stage 'adapters\claude-code'
+    & $Python -B (Join-Path $stage 'claude_code_installer.py') $claudeCode
+    if ($LASTEXITCODE -ne 0) { throw 'The Claude Code hook could not be built.' }
     $output = Join-Path $stage 'output'
     & $Python -m PyInstaller --noconfirm --onefile --windowed --noupx --log-level WARN `
-        --name 'Smoke Signal' --icon $icon --add-data "${icon}:assets" --add-data "${codexLogo}:adapters/codex" --add-data "${celebrateSkill}:skills/celebrate" `
+        --name 'Smoke Signal' --icon $icon --add-data "${icon}:assets" --add-data "${codexLogo}:adapters/codex" --add-data "${claudeCode}:adapters/claude-code" --add-data "${celebrateSkill}:skills/celebrate" `
         --specpath $stage --workpath (Join-Path $stage 'work') --distpath $output `
         (Join-Path $stage 'desktop_client.py')
     if ($LASTEXITCODE -ne 0) { throw 'Smoke Signal desktop build failed.' }

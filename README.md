@@ -106,6 +106,7 @@ The Windows executable bundles Python and Tkinter. If you cloned the source, use
 1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
 2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
 3. Leave the app running. **Follow Codex** is the default and also follows connected app adapters. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Nobi’s celebration with fireworks.
+4. To show Claude Code, select **Connect** next to **Claude Code** once on each PC. Codex needs no setup. See [Claude Code adapter](#claude-code-adapter).
 
 Close or minimize the window to keep Smoke Signal running in the Windows notification area. **Close** shows a message before hiding the window. Double-click the tray icon to restore the window, or right-click it for **Show** and **Exit**. To quit, choose **Exit** from the tray menu or the client window.
 
@@ -176,7 +177,9 @@ The installed settings point to the workspace’s adapter token file and local p
 
 ### Claude Code adapter
 
-Run `python adapters/claude-code/install.py` to add the adapter to your personal Claude Code settings (`~/.claude/settings.json`). It covers Claude Code in the terminal and the Code tab of the Claude desktop app, in every project on this PC. Regular Claude chats and cloud sessions are not covered. Run it again with `--remove` to turn it off, or after moving the workspace or Python.
+In the Windows client, select **Connect** next to **Claude Code**. Nothing else needs to be installed. The client adds a small hook program and its settings to your personal Claude Code folder (`~/.claude`) and leaves your other settings and hooks as they are. It covers Claude Code in the terminal and the Code tab of the Claude desktop app, in every project on this PC. Regular Claude chats and cloud sessions are not covered.
+
+The line beside the button shows whether Claude Code is connected. If it says **Needs a repair**, for example after you update Smoke Signal, move its folder or change the adapter port, select **Repair**. **Disconnect** removes the hook program and its settings. Each PC needs this once.
 
 - A message starts work and appears as Input. Tool use keeps it active. A permission prompt or question asks for attention. A finished reply lands and appears as Reply.
 - Stopping or closing a chat ends its work without landing. The client keeps the working pose for its usual five minutes.
