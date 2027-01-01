@@ -101,9 +101,9 @@ Keep port 8787 bound to loopback and let Caddy forward the original `Host` heade
 
 ## Windows
 
-The Windows executable bundles Python and Tkinter. If you cloned the source, use the build command below to create it in `dist`.
+Download **Smoke Signal.exe** from the [latest release](https://github.com/3m3sd1/smoke-signal/releases/latest) and put it in a folder of its own, where it keeps its settings. It needs nothing else installed. The app is not signed, so Windows may show “Windows protected your PC”. Choose **More info**, then **Run anyway**. To build it from the source instead, use the build command below, which creates it in `dist`.
 
-1. Double-click **Smoke Signal.exe** in the `dist` folder. This build is for 64-bit Windows.
+1. Double-click **Smoke Signal.exe**. This build is for 64-bit Windows.
 2. Keep `http://localhost:8787` for a receiver running on this PC, or enter the address of a remote receiver. Paste the value from the receiver’s `hush.token` file into **Display token** and select **Connect**.
 3. Leave the app running. **Follow Codex** is the default and also follows connected app adapters. The state picker and Input, Activity, and Reply buttons can also drive the display manually. **Celebrate** plays Nobi’s celebration with fireworks.
 4. To show Claude Code, select **Connect** next to **Claude Code** once on each PC. Codex needs no setup. See [Claude Code adapter](#claude-code-adapter).
